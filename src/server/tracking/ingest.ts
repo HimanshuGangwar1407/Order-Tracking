@@ -1,0 +1,133 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database, Tables } from "@/lib/supabase/database.types";
+import { createAdapter, getMapping } from "@/couriers/registry";
+import type { NormalizedStatus, TrackingResult } from "@/couriers/types";
+import { normalizeEvents, type EventSource } from "./normalize";
+import { deriveShipmentState, nextPollAt, type ShipmentState } from "./state";
+
+/**
+ * Tracking ingest: the single path by which courier events enter the database, whether they
+ * come from webhooks, polling, a manual refresh or the seed script.
+ *
+ * Takes a secret-key client (system work). Not marked server-only so scripts can reuse it.
+ */
+type Db = SupabaseClient<Database>;
+
+type ShipmentForIngest = Pick<
+  Tables<"shipments">,
+  "id" | "current_status" | "current_status_at" | "edd" | "awb" | "dispatched_at" | "ship_to_city" | "ship_to_country"
+>;
+
+export interface IngestOutcome {
+  received: number;
+  inserted: number;
+  unmapped: number;
+  previousStatus: NormalizedStatus;
+  state: ShipmentState;
+}
+
+export async function ingestTrackingResult(
+  db: Db,
+  shipment: ShipmentForIngest,
+  adapterKey: string,
+  result: Pick<TrackingResult, "events" | "edd">,
+  source: EventSource,
+  now: Date = new Date(),
+): Promise<IngestOutcome> {
+  const rows = normalizeEvents(getMapping(adapterKey), result.events, source);
+
+  let inserted = 0;
+  if (rows.length > 0) {
+    const { data, error } = await db
+      .from("tracking_events")
+      .upsert(
+        rows.map((r) => ({ ...r, shipment_id: shipment.id, raw_payload: r.raw_payload as never })),
+        { onConflict: "shipment_id,dedupe_hash", ignoreDuplicates: true },
+      )
+      .select("id");
+    if (error) throw new Error(`Saving tracking events failed: ${error.message}`);
+    inserted = data?.length ?? 0;
+  }
+
+  const { data: history, error: historyError } = await db
+    .from("tracking_events")
+    .select("status, occurred_at, location")
+    .eq("shipment_id", shipment.id);
+  if (historyError) throw new Error(`Loading tracking history failed: ${historyError.message}`);
+
+  const edd = shipment.edd ?? result.edd ?? null;
+  const state = deriveShipmentState(
+    history ?? [],
+    { status: shipment.current_status, statusAt: shipment.current_status_at, edd },
+    now,
+  );
+
+  const { error: updateError } = await db
+    .from("shipments")
+    .update({
+      ...state,
+      edd,
+      next_poll_at: nextPollAt(state.current_status, state.last_event_at, now),
+      poll_error_count: 0,
+    })
+    .eq("id", shipment.id);
+  if (updateError) throw new Error(`Updating shipment failed: ${updateError.message}`);
+
+  return {
+    received: result.events.length,
+    inserted,
+    unmapped: rows.filter((r) => r.status === null).length,
+    previousStatus: shipment.current_status,
+    state,
+  };
+}
+
+/**
+ * Ask the shipment's courier for fresh tracking and ingest it (events are stored with source
+ * POLL, whether triggered by the scheduler or by a user's "Refresh" click). Records sync health
+ * on the courier.
+ */
+export async function refreshShipmentTracking(db: Db, shipmentId: string, now: Date = new Date()): Promise<IngestOutcome> {
+  const { data: shipment, error } = await db
+    .from("shipments")
+    .select(
+      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_city, ship_to_country, poll_error_count, courier:couriers(id, code, adapter_key, is_enabled, settings)",
+    )
+    .eq("id", shipmentId)
+    .single();
+  if (error || !shipment) throw new Error(`Shipment not found: ${error?.message ?? shipmentId}`);
+  const courier = shipment.courier;
+  if (!courier) throw new Error("Shipment has no courier assigned");
+  if (!shipment.awb) throw new Error("Shipment has no AWB yet");
+
+  // TODO(phase-2): decrypt courier credentials and pass them in.
+  const adapter = createAdapter(courier.adapter_key, {
+    credentials: {},
+    settings: (courier.settings ?? {}) as Record<string, unknown>,
+  });
+
+  try {
+    const result = await adapter.getTracking({
+      awb: shipment.awb,
+      dispatchedAt: shipment.dispatched_at,
+      destination: { city: shipment.ship_to_city, country: shipment.ship_to_country },
+    });
+    const outcome = await ingestTrackingResult(db, shipment, courier.adapter_key, result, "POLL", now);
+    await db
+      .from("couriers")
+      .update({ last_sync_at: now.toISOString(), last_success_at: now.toISOString() })
+      .eq("id", courier.id);
+    return outcome;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await db
+      .from("couriers")
+      .update({ last_sync_at: now.toISOString(), last_error: message.slice(0, 500), last_error_at: now.toISOString() })
+      .eq("id", courier.id);
+    await db
+      .from("shipments")
+      .update({ poll_error_count: shipment.poll_error_count + 1 })
+      .eq("id", shipment.id);
+    throw err;
+  }
+}

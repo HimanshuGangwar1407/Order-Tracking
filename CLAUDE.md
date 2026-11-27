@@ -1,0 +1,140 @@
+# CLAUDE.md — Delivery Tracking & Shipment Management
+
+## Project goal
+One dashboard that shows the live status, location, history and problems of every product
+shipment (dispatch → delivery, plus returns/RTO), regardless of courier, without logging into
+each courier's portal. Integrates with multiple courier APIs through a Carrier Adapter layer.
+
+Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier:
+`docs/ADDING_A_COURIER.md` (written in Phase 2).
+
+## Stack (decided — do not change without asking the user)
+- **Next.js (App Router) + TypeScript (strict) + Tailwind**, deployed on **Vercel**.
+  No separate backend server: server logic lives in route handlers (`src/app/api/**`),
+  server actions and server-only modules (`src/server/**`).
+- **Supabase**: Postgres, Auth, Storage, Realtime, pg_cron, pg_net, Vault.
+- **Schema/migrations: Supabase CLI SQL migrations** (`supabase/migrations/*.sql`), *not* Prisma.
+  Reason: RLS policies, triggers, pg_cron jobs, Realtime publication and RPC functions are all
+  SQL anyway; supabase-js + generated types gives typed queries that respect RLS. Prisma would
+  connect as a privileged role and bypass RLS.
+- **Validation**: zod (v4) at every boundary (forms, API, webhooks, CSV rows, adapter responses).
+- **Tests**: Vitest. Unit tests colocated in `src/**` (adapters, mapping, ingest, rules).
+  **DB tests** in `tests/db/` run the real migrations in **PGlite** (in-process Postgres, no
+  Docker) with a tiny Supabase stub (roles, `auth.users`, `auth.uid()`), so RLS policies, triggers
+  and SQL functions are tested on every `npm test`. Playwright smoke tests in Phase 7.
+
+## Next.js 16 notes (this is newer than most training data; read `node_modules/next/dist/docs/`)
+- `src/proxy.ts` replaces `middleware.ts` (export `proxy`). It only refreshes the session and
+  redirects signed-out users; real authorisation happens in pages/actions and RLS.
+- `params` / `searchParams` are Promises; use the global `PageProps<'/route'>` types
+  (`next typegen`, run by `npm run typecheck`).
+- **Cache Components is OFF** (`next.config.ts`): pages are per-user and dynamic. Don't add
+  `'use cache'` without discussing it.
+- `NEXT_PUBLIC_*` values are inlined at **build** time: set them in Vercel before building.
+- Supabase keys use the new names: publishable key (`sb_publishable_…`) and secret key
+  (`sb_secret_…`); legacy anon/service_role keys also work in the same variables.
+- npm 11 blocks dependency install scripts by default (`npm install-scripts ls`); nothing we use
+  currently needs them.
+- **No Redis, no BullMQ, no Docker.** Background work = pg_cron → pg_net → protected Vercel
+  route, plus a Postgres `jobs` table for retries.
+
+## Environments
+- No Docker on the dev machine → **no `supabase start`**. Development runs against a hosted
+  **Supabase dev project**; production uses a **separate Supabase project**.
+- Secrets: `.env.local` (dev, git-ignored) and Vercel Environment Variables (prod).
+  `.env.example` lists every variable. Never commit real values.
+- pg_cron in the hosted dev DB cannot reach `localhost`, so in dev trigger cron routes with
+  `npm run cron:<name>` or the "Run now" buttons on the Integration Health page.
+
+## Commands
+Keep this list in sync with `package.json`. Supabase CLI commands go through
+`scripts/supabase.mjs`, which loads `.env.local` and always targets the **remote** linked project
+(CLI v3 defaults to a local stack we don't run).
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Next.js dev server (http://localhost:3000) |
+| `npm run build` / `npm start` | Production build / serve |
+| `npm run lint` / `npm run typecheck` | ESLint / `next typegen && tsc --noEmit` |
+| `npm test` / `npm run test:watch` | Vitest (unit + PGlite DB tests) |
+| `npm run check` | lint + typecheck + tests (run before every commit) |
+| `npm run db:link` | Link the Supabase dev project (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`) |
+| `npm run db:new -- <name>` | New migration file in `supabase/migrations/` |
+| `npm run db:migrate` | Apply pending migrations to the linked project |
+| `npm run db:types` | Regenerate `src/lib/supabase/database.types.ts` (hand-written until first run) |
+| `npm run db:seed` | Demo users, couriers, products, customers, ~160 shipments with history (dev only; idempotent) |
+| `npm run cron:poll` etc. | *(Phase 2)* call a cron route locally with the `CRON_SECRET` header |
+
+## Conventions
+- **Supabase clients**: `lib/supabase/browser.ts` (anon key), `lib/supabase/server.ts`
+  (user session, RLS applies), `lib/supabase/admin.ts` (service role, `import 'server-only'`).
+  The **service role key never reaches the browser**: no `NEXT_PUBLIC_` prefix, only imported
+  from `src/server/**`, cron, webhook and `/api/v1` routes. User-facing reads/writes use the
+  session client so RLS is the source of truth.
+- **Roles**: `admin | dispatch | sales | management` in `profiles.role`, enforced by RLS
+  (via `public.has_role(...)`) *and* checked in route handlers/actions (`requireRole`).
+  Management is read-only. Sign-up is disabled; admins invite users.
+- **Status model**: the 15 normalised statuses in `src/couriers/types.ts` are the only statuses
+  the app reasons about. Always store `raw_status`, `raw_code` and `raw_payload` too.
+  Unmapped raw statuses are stored but don't change the current status, and they are reported
+  on Integration Health.
+- **Couriers**: one folder per courier in `src/couriers/<code>/` with `adapter.ts` +
+  `mapping.ts`, registered in `src/couriers/registry.ts`. All HTTP goes through
+  `src/couriers/http.ts` (timeouts, retries with exponential backoff + jitter, 429/Retry-After).
+  **Never invent courier endpoints, fields or auth schemes.** Unknowns are marked
+  `// TODO(courier-docs): ...` and throw `NotImplementedByAdapter`.
+- **Credentials**: courier API credentials are AES-256-GCM encrypted in the app
+  (`CREDENTIALS_ENCRYPTION_KEY`) before storage. The column is only readable by service role.
+- **Audit**: DB triggers write `audit_log` for every insert/update/delete on business tables;
+  non-DB actions (login, export, credential test, API key use) call `audit()` explicitly.
+- **Serverless limits**: every cron/webhook handler works in small batches against a time
+  budget (stop picking new work after ~25s), is idempotent, and is safe to run twice.
+- **Data**: timestamps `timestamptz` (UTC, display in user TZ); money `numeric(12,2)` + currency
+  code; IDs `uuid`. Schema changes only via new migrations; never edit an applied migration.
+- **Code layout**: UI in `src/app` + `src/components`; domain logic in `src/server/<domain>`
+  (pure functions where possible, so they can be unit-tested); tests colocated as `*.test.ts`.
+- **Design**: clean B2B UI, responsive. Brand colour is a CSS variable (default purple), brand
+  name from `app_settings`. Status colours: green = delivered, blue = in transit,
+  amber = delayed/on hold, red = exception/RTO/lost/damaged, grey = created/cancelled.
+- **Working style**: build phase by phase. At the end of each phase run lint, typecheck,
+  tests and the app, fix errors, summarise for the user, then commit
+  (`feat(phase-N): <summary>`). Ask before adding any paid service or changing architecture.
+
+## Phase plan
+- [x] **Phase 0: Plan.** CLAUDE.md, docs/ARCHITECTURE.md. Approved 2026-11-27.
+- [x] **Phase 1: Foundation + end-to-end slice with the mock courier.** Next.js/Tailwind scaffold, Supabase
+      clients, core migrations (enums, profiles, couriers, customers, products, shipments,
+      items, tracking_events, audit_log) + RLS, Auth (login, invite-only, roles), app shell with
+      sidebar, CarrierAdapter interface + status enum + mock adapter + mapping, tracking ingest
+      service, seed script, Shipments list and detail page with timeline, Vitest tests.
+- [ ] **Phase 2: Courier integration layer.** Registry, http client (retry/backoff/timeout/rate limit),
+      credential encryption, Couriers admin (add/test/enable/disable), webhooks + signature
+      verification + `webhook_events`, `jobs` table, cron routes + pg_cron/pg_net/Vault
+      migration, polling in batches, Integration Health page, stub adapters + mapping files for
+      the initial couriers, docs/ADDING_A_COURIER.md.
+- [ ] **Phase 3: Shipment operations.** Create/edit form, CSV/Excel bulk import with preview, REST API
+      `/api/v1` with API keys + OpenAPI/Swagger at `/api/docs`, global search + filters, map
+      view, labels + POD files in Supabase Storage, Realtime live updates.
+- [ ] **Phase 4: Exceptions, traceability, COD & returns.** Exception engine (SLA breach, no scan
+      for X hours, failed attempts, RTO, lost/damaged), exception queue (assignee, notes,
+      follow-up, resolution), product trace by SKU/batch, COD reconciliation, RTO tracking
+      with reasons.
+- [ ] **Phase 5: Notifications + public tracking.** Provider interfaces (email/SMS/WhatsApp; dev
+      "outbox" provider), templates, rules, cron dispatch; branded public page `/t/[token]`.
+- [ ] **Phase 6: Dashboards & reports.** KPIs, courier performance, region/country breakdown, SLA
+      breach report, Excel/CSV/PDF exports, scheduled email reports, Users admin, audit viewer.
+- [ ] **Phase 7: Hardening & go-live.** RLS tests per role, Playwright smoke tests, performance
+      indexes, production Supabase + Vercel setup checklist.
+
+### Phase 1 notes for later phases
+- Couriers are seeded with real names but `adapter_key = 'mock'` (UI shows "Simulated data").
+  Switching a courier to its real adapter is a Phase 2 admin action.
+- `refreshShipmentTracking` passes empty credentials: Phase 2 adds decryption (TODO marked).
+- Dashboard tiles are basic (`shipment_status_summary` RPC); full KPIs are Phase 6.
+- The search is ILIKE over shipment columns; product/batch search and trigram ranking are Phase 3.
+
+## Open items (confirm with user)
+- Company name and brand colour (placeholder "Your Company" and purple until confirmed).
+- Initial courier list (default: Shiprocket, Delhivery, Blue Dart, DTDC, DHL, FedEx, Aramex,
+  all as documented stubs; the mock adapter drives the app).
+- Vercel and Supabase plan tiers for production (Hobby/Free have usage limits and terms; ask
+  the user before assuming a paid tier).
