@@ -7,8 +7,8 @@
  */
 import { createClient } from "@supabase/supabase-js";
 import type { Database, TablesInsert } from "../src/lib/supabase/database.types";
-import { journeySoFar, mockEdd } from "../src/couriers/mock/journey";
-import { createRng } from "../src/couriers/mock/rng";
+import { journeySoFar, mockEdd } from "../src/lib/couriers/mock/journey";
+import { createRng } from "../src/lib/couriers/mock/rng";
 import { ingestTrackingResult } from "../src/server/tracking/ingest";
 import {
   COMPANIES,

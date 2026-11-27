@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseServer } from "@/lib/supabase/server";
-import { isNormalizedStatus, type NormalizedStatus } from "@/couriers/types";
+import { isNormalizedStatus, type NormalizedStatus } from "@/lib/couriers/types";
 
 /**
  * Read queries for shipments. All use the user's session client, so RLS decides visibility.

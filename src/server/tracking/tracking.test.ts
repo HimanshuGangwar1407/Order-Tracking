@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mockMapping } from "@/couriers/mock/mapping";
-import { buildJourney } from "@/couriers/mock/journey";
+import { mockMapping } from "@/lib/couriers/mock/status-map";
+import { buildJourney } from "@/lib/couriers/mock/journey";
 import { normalizeEvents, eventDedupeHash } from "./normalize";
 import { daysInTransit, deriveShipmentState, isDelayed, nextPollAt, type StateEvent } from "./state";
 

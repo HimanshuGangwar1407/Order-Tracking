@@ -94,6 +94,10 @@ async function main() {
   ok(track.status === 307 && track.location?.includes(one!.id), `track by AWB redirects to detail → ${track.status}`);
   const couriersAdmin = await page("/couriers", adminCookie);
   ok(couriersAdmin.status === 200, `admin /couriers → ${couriersAdmin.status}`);
+  ok(
+    couriersAdmin.html.includes("Connected") && couriersAdmin.html.includes("Available integrations"),
+    "admin /couriers shows connection status and integrations",
+  );
 
   const mgmtCookie = await sessionCookie("management@example.com");
   const mgmtCouriers = await page("/couriers", mgmtCookie);

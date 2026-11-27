@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables } from "@/lib/supabase/database.types";
-import { createAdapter, getMapping } from "@/couriers/registry";
-import type { NormalizedStatus, TrackingResult } from "@/couriers/types";
+import { createConfiguredAdapter, getMapping } from "@/lib/couriers/registry";
+import { CourierNotConfigured, type NormalizedStatus, type TrackingResult } from "@/lib/couriers/types";
 import { normalizeEvents, type EventSource } from "./normalize";
 import { deriveShipmentState, nextPollAt, type ShipmentState } from "./state";
 
@@ -100,11 +100,9 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
   if (!courier) throw new Error("Shipment has no courier assigned");
   if (!shipment.awb) throw new Error("Shipment has no AWB yet");
 
-  // TODO(phase-2): decrypt courier credentials and pass them in.
-  const adapter = createAdapter(courier.adapter_key, {
-    credentials: {},
-    settings: (courier.settings ?? {}) as Record<string, unknown>,
-  });
+  // A courier counts as enabled only when switched on AND its env variables are present.
+  if (!courier.is_enabled) throw new CourierNotConfigured(courier.code, `Courier "${courier.code}" is disabled`);
+  const adapter = createConfiguredAdapter(courier.adapter_key, (courier.settings ?? {}) as Record<string, unknown>);
 
   try {
     const result = await adapter.getTracking({

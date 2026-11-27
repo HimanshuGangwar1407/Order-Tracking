@@ -1,0 +1,9 @@
+/**
+ * Every courier integration the app knows about: ONE LINE PER COURIER.
+ * To add a courier, create `src/lib/couriers/<name>/` (see docs/ADDING_A_COURIER.md) and add:
+ *
+ *   export { delhiveryCourier } from "./<name>/adapter";
+ *
+ * (Explicit exports keep the serverless bundle deterministic: no filesystem discovery.)
+ */
+export { mockCourier } from "./mock/adapter";

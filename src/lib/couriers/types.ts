@@ -1,3 +1,5 @@
+import type { StatusMapping } from "./mapping";
+
 /**
  * Carrier adapter contract and the normalised status model.
  * Every courier integration implements `CarrierAdapter`; the rest of the app only ever sees
@@ -155,9 +157,22 @@ export interface AdapterCapabilities {
   webhooks: boolean;
 }
 
-/** Decrypted credentials and settings handed to an adapter instance. Shape is per courier. */
+/**
+ * Courier credentials come from environment variables named `<PREFIX>_<KEY>`, e.g.
+ * `DELHIVERY_API_TOKEN`, `DELHIVERY_BASE_URL`, `DELHIVERY_WEBHOOK_SECRET` (see ./env.ts).
+ */
+export const COURIER_ENV_KEYS = ["API_TOKEN", "BASE_URL", "WEBHOOK_SECRET"] as const;
+export type CourierEnvKey = (typeof COURIER_ENV_KEYS)[number];
+
+export interface CourierCredentials {
+  apiToken?: string;
+  baseUrl?: string;
+  webhookSecret?: string;
+}
+
+/** Credentials (from env) and per-courier settings (from `couriers.settings`) for an adapter. */
 export interface AdapterConfig {
-  credentials: Record<string, string>;
+  credentials: CourierCredentials;
   settings: Record<string, unknown>;
 }
 
@@ -181,6 +196,34 @@ export interface CarrierAdapter {
 
 export type AdapterFactory = (config: AdapterConfig) => CarrierAdapter;
 
+/**
+ * Everything the app needs to know about one courier integration. Each courier folder exports
+ * one of these (via `defineCourier`) and `registered.ts` lists them.
+ */
+export interface CourierDefinition {
+  /** Registry key; matches `couriers.adapter_key` in the database. Lowercase. */
+  key: string;
+  displayName: string;
+  /** Upper-case env prefix, e.g. "DELHIVERY" → DELHIVERY_API_TOKEN. */
+  envPrefix: string;
+  /** Env variables the courier cannot work without, and ones it uses when present. */
+  env: { required: readonly CourierEnvKey[]; optional?: readonly CourierEnvKey[] };
+  /** True for the mock courier: data is simulated, never sent to a real courier. */
+  simulated?: boolean;
+  mapping: StatusMapping;
+  createAdapter: AdapterFactory;
+}
+
+export function defineCourier(definition: CourierDefinition): CourierDefinition {
+  if (!/^[a-z0-9_]+$/.test(definition.key)) {
+    throw new Error(`Courier key "${definition.key}" must be lowercase letters, digits or _`);
+  }
+  if (!/^[A-Z][A-Z0-9_]*$/.test(definition.envPrefix)) {
+    throw new Error(`Courier env prefix "${definition.envPrefix}" must be UPPER_SNAKE_CASE`);
+  }
+  return definition;
+}
+
 // ------------------------------------------------------------------ errors
 
 export class CourierError extends Error {
@@ -193,6 +236,14 @@ export class CourierError extends Error {
   ) {
     super(message, { cause: options.cause });
     this.name = "CourierError";
+  }
+}
+
+/** The courier's required env variables are missing (or invalid), or it is disabled. */
+export class CourierNotConfigured extends CourierError {
+  constructor(courier: string, message: string) {
+    super(message, courier, { retryable: false });
+    this.name = "CourierNotConfigured";
   }
 }
 

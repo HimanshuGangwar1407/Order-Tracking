@@ -1,4 +1,4 @@
-import type { NormalizedStatus } from "@/couriers/types";
+import type { NormalizedStatus } from "@/lib/couriers/types";
 
 /** Display metadata for normalised statuses. Colours: green delivered, blue in transit,
  * amber delayed/hold, red exception/RTO, grey pre-pickup/cancelled. */

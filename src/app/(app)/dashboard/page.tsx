@@ -3,7 +3,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { ShipmentsTable } from "@/components/shipments/shipments-table";
-import { NORMALIZED_STATUSES } from "@/couriers/types";
+import { NORMALIZED_STATUSES } from "@/lib/couriers/types";
 import { STATUS_META, TONE_CLASSES } from "@/lib/status";
 import { requireUser } from "@/server/auth/session";
 import { getAppSettings } from "@/server/settings";

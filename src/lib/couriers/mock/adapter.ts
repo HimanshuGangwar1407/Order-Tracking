@@ -2,7 +2,6 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type {
   AdapterConfig,
   CarrierAdapter,
-  CourierTrackingEvent,
   CreateShipmentInput,
   CreateShipmentResult,
   ProofOfDelivery,
@@ -14,10 +13,26 @@ import type {
   WebhookRequest,
   WebhookTrackingUpdate,
 } from "../types";
-import { CourierError } from "../types";
+import { CourierError, defineCourier } from "../types";
 import { journeySoFar, mockEdd } from "./journey";
 import { createRng } from "./rng";
 import { simplePdf } from "./pdf";
+import { mockMapping } from "./status-map";
+import { mockWebhookBodySchema } from "./types";
+
+/**
+ * Registry entry. Needs no env variables; MOCK_WEBHOOK_SECRET (optional) enables webhook
+ * signature checks for testing the webhook path.
+ */
+export const mockCourier = defineCourier({
+  key: "mock",
+  displayName: "Mock Courier (simulated)",
+  envPrefix: "MOCK",
+  env: { required: [], optional: ["WEBHOOK_SECRET"] },
+  simulated: true,
+  mapping: mockMapping,
+  createAdapter: (config) => createMockAdapter(config),
+});
 
 export const MOCK_SIGNATURE_HEADER = "x-mock-signature";
 
@@ -120,14 +135,12 @@ export function createMockAdapter(config: AdapterConfig, options: MockAdapterOpt
       } catch (cause) {
         throw new CourierError("Invalid JSON in mock webhook", "mock", { retryable: false, cause });
       }
-      const updates = Array.isArray(body) ? body : [body];
-      return updates.map((u) => {
-        const update = u as { awb?: unknown; events?: unknown };
-        if (typeof update.awb !== "string" || !Array.isArray(update.events)) {
-          throw new CourierError("Mock webhook must contain { awb, events[] }", "mock", { retryable: false });
-        }
-        return { awb: update.awb, events: update.events as CourierTrackingEvent[] };
-      });
+      const parsed = mockWebhookBodySchema.safeParse(body);
+      if (!parsed.success) {
+        throw new CourierError("Mock webhook must contain { awb, events[] }", "mock", { retryable: false });
+      }
+      const updates = Array.isArray(parsed.data) ? parsed.data : [parsed.data];
+      return updates.map((u) => ({ awb: u.awb, events: u.events.map((e) => ({ ...e, raw: e })) }));
     },
 
     async testConnection() {

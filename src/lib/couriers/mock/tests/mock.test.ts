@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { mapRawStatus } from "../mapping";
-import { NORMALIZED_STATUSES } from "../types";
-import { createMockAdapter, signMockWebhook, MOCK_SIGNATURE_HEADER } from "./adapter";
-import { buildJourney, journeySoFar, MOCK_SCENARIOS, scenarioForAwb, type MockScenario } from "./journey";
-import { mockMapping } from "./mapping";
+import { mapRawStatus } from "../../mapping";
+import { NORMALIZED_STATUSES } from "../../types";
+import { createMockAdapter, signMockWebhook, MOCK_SIGNATURE_HEADER } from "../adapter";
+import { buildJourney, journeySoFar, MOCK_SCENARIOS, scenarioForAwb, type MockScenario } from "../journey";
+import { mockMapping } from "../status-map";
 
 const DISPATCH = "2026-11-01T06:00:00.000Z";
 const FAR_FUTURE = new Date("2027-06-01T00:00:00Z");

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState, PageHeader, buttonClasses, inputClasses } from "@/components/ui";
 import { ShipmentsTable } from "@/components/shipments/shipments-table";
-import { NORMALIZED_STATUSES } from "@/couriers/types";
+import { NORMALIZED_STATUSES } from "@/lib/couriers/types";
 import { STATUS_META } from "@/lib/status";
 import { requireUser } from "@/server/auth/session";
 import { getAppSettings } from "@/server/settings";

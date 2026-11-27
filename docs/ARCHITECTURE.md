@@ -53,13 +53,16 @@ the Supabase CLI, `supabase gen types` for TypeScript types, supabase-js for que
    │     ├─ webhooks/[courier]/route.ts
    │     └─ cron/[job]/route.ts
    ├─ components/            ui/ (buttons, tables, badges), shipments/, charts/, map/
-   ├─ couriers/
-   │  ├─ types.ts            CarrierAdapter, NormalizedStatus, DTOs, errors
-   │  ├─ registry.ts         code → adapter factory
+   ├─ lib/couriers/
+   │  ├─ types.ts            CarrierAdapter, CourierDefinition, NormalizedStatus, DTOs, errors
+   │  ├─ registered.ts       ONE LINE PER COURIER (export { xCourier } from "./x/adapter")
+   │  ├─ registry.ts         adapter_key → definition; createConfiguredAdapter (env credentials)
+   │  ├─ env.ts              <COURIER>_API_TOKEN / _BASE_URL / _WEBHOOK_SECRET → configured?
+   │  ├─ connection.ts       Connected / Not configured / Error for the Couriers page
    │  ├─ http.ts             fetch wrapper: timeout, retry/backoff+jitter, 429 handling
-   │  ├─ mapping.ts          mapRawStatus() helper shared by all mapping files
-   │  ├─ mock/               adapter.ts, mapping.ts, scenarios.ts
-   │  └─ shiprocket/ delhivery/ bluedart/ dtdc/ dhl/ fedex/ aramex/   adapter.ts, mapping.ts
+   │  ├─ mapping.ts          mapRawStatus() helper shared by all status maps
+   │  ├─ mock/               adapter.ts, status-map.ts, types.ts, tests/, journey.ts …
+   │  └─ delhivery/ …        adapter.ts, status-map.ts, types.ts, tests/
    ├─ server/                server-only domain logic
    │  ├─ shipments/  tracking/ (ingest, current-status derivation)  exceptions/ (rules engine)
    │  ├─ notifications/ (providers/, templates, rules)  reports/  exports/
@@ -94,8 +97,13 @@ export interface CarrierAdapter {
   testConnection(): Promise<{ ok: boolean; message: string }>;
 }
 ```
-Each `mapping.ts` exports `{ [rawCode: string]: NormalizedStatus }` plus optional regex rules
+Each `status-map.ts` exports `{ [rawCode: string]: NormalizedStatus }` plus optional regex rules
 for free-text statuses. Unknown statuses become `UNMAPPED`: stored, flagged, not applied.
+
+**Credentials** come from env variables `<PREFIX>_API_TOKEN`, `<PREFIX>_BASE_URL`,
+`<PREFIX>_WEBHOOK_SECRET` (each courier declares which it requires). A courier is enabled only when
+its required variables are set and `couriers.is_enabled` is true. (Earlier plan: AES-encrypted
+credentials in `couriers.credentials_encrypted`; replaced 2026-11-27, columns unused.)
 
 ## 4. Database schema (Phase 1 creates the core; later phases add the rest)
 

@@ -1,4 +1,4 @@
-import { FINAL_STATUSES, type NormalizedStatus } from "@/couriers/types";
+import { FINAL_STATUSES, type NormalizedStatus } from "@/lib/couriers/types";
 
 /** Minimal event shape needed to derive a shipment's current state. */
 export interface StateEvent {

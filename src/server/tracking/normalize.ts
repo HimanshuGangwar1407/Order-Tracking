@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { mapRawStatus, type StatusMapping } from "@/couriers/mapping";
-import type { CourierTrackingEvent, NormalizedStatus } from "@/couriers/types";
+import { mapRawStatus, type StatusMapping } from "@/lib/couriers/mapping";
+import type { CourierTrackingEvent, NormalizedStatus } from "@/lib/couriers/types";
 
 export type EventSource = "WEBHOOK" | "POLL" | "MANUAL" | "IMPORT" | "SEED";
 

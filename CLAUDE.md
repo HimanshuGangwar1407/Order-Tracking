@@ -35,8 +35,9 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
   (`sb_secret_…`); legacy anon/service_role keys also work in the same variables.
 - npm 11 blocks dependency install scripts by default (`npm install-scripts ls`); nothing we use
   currently needs them.
-- **No Redis, no BullMQ, no Docker.** Background work = pg_cron → pg_net → protected Vercel
-  route, plus a Postgres `jobs` table for retries.
+- **No Redis, no BullMQ, no Docker.** Background work: courier webhooks are Next.js route
+  handlers; scheduled polling = pg_cron → pg_net → protected Vercel route, in small batches;
+  retries via a Postgres `jobs` table (Supabase Queues/pgmq is the alternative if we outgrow it).
 
 ## Supabase project in use
 - Project **"Order Tracking"** (ref `aancqrgndnnvvwardljn`, region ap-south-1, org "Amorvet").
@@ -77,7 +78,7 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
 | `npm run dev` | Next.js dev server (http://localhost:3000) |
 | `npm run build` / `npm start` | Production build / serve |
 | `npm run lint` / `npm run typecheck` | ESLint / `next typegen && tsc --noEmit` |
-| `npm test` / `npm run test:watch` | Vitest (unit + PGlite DB tests) |
+| `npm test` / `npm run test:watch` | Vitest (unit + PGlite DB tests). On Windows run from `C:\...` (upper-case drive): VS Code's `c:\...` terminal makes Vitest load twice ("failed to find the current suite") |
 | `npm run check` | lint + typecheck + tests (run before every commit) |
 | `npm run db:link` | Link the Supabase dev project (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`) |
 | `npm run db:new -- <name>` | New migration file in `supabase/migrations/` |
@@ -100,13 +101,22 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
   the app reasons about. Always store `raw_status`, `raw_code` and `raw_payload` too.
   Unmapped raw statuses are stored but don't change the current status, and they are reported
   on Integration Health.
-- **Couriers**: one folder per courier in `src/couriers/<code>/` with `adapter.ts` +
-  `mapping.ts`, registered in `src/couriers/registry.ts`. All HTTP goes through
-  `src/couriers/http.ts` (timeouts, retries with exponential backoff + jitter, 429/Retry-After).
+- **Couriers**: one folder per courier in `src/lib/couriers/<name>/` with `adapter.ts`
+  (exports a `defineCourier(...)` definition + the adapter), `status-map.ts`, `types.ts` (zod
+  schemas for the courier's API/webhook payloads) and `tests/`. Registering it is **one line** in
+  `src/lib/couriers/registered.ts`. Guide: `docs/ADDING_A_COURIER.md`. All HTTP goes through
+  `src/lib/couriers/http.ts` (timeouts, retries with exponential backoff + jitter, 429/Retry-After).
   **Never invent courier endpoints, fields or auth schemes.** Unknowns are marked
   `// TODO(courier-docs): ...` and throw `NotImplementedByAdapter`.
-- **Credentials**: courier API credentials are AES-256-GCM encrypted in the app
-  (`CREDENTIALS_ENCRYPTION_KEY`) before storage. The column is only readable by service role.
+- **Courier credentials come from env variables**, not the database: `<COURIER>_API_TOKEN`,
+  `<COURIER>_BASE_URL`, `<COURIER>_WEBHOOK_SECRET` (only the ones the courier needs), in
+  `.env.local` (dev) and Vercel Environment Variables (prod), listed in `.env.example`.
+  A courier is **enabled only if** its required env variables are present (and `couriers.is_enabled`
+  is on); otherwise `createConfiguredAdapter` throws `CourierNotConfigured`. The Couriers page
+  shows Connected / Not configured / Error + last sync, and only ever shows variable *names*.
+  (Changed 2026-11-27 from "AES-encrypted credentials in the DB": `couriers.credentials_encrypted`
+  and `webhook_secret_encrypted` are now unused, to be dropped in a later migration;
+  `CREDENTIALS_ENCRYPTION_KEY` is unused for now.)
 - **Audit**: DB triggers write `audit_log` for every insert/update/delete on business tables;
   non-DB actions (login, export, credential test, API key use) call `audit()` explicitly.
 - **Serverless limits**: every cron/webhook handler works in small batches against a time
@@ -129,8 +139,10 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
       items, tracking_events, audit_log) + RLS, Auth (login, invite-only, roles), app shell with
       sidebar, CarrierAdapter interface + status enum + mock adapter + mapping, tracking ingest
       service, seed script, Shipments list and detail page with timeline, Vitest tests.
-- [ ] **Phase 2: Courier integration layer.** Registry, http client (retry/backoff/timeout/rate limit),
-      credential encryption, Couriers admin (add/test/enable/disable), webhooks + signature
+- [ ] **Phase 2: Courier integration layer.** *In progress on `feature/delhivery-integration`.*
+      Done: registry (one line per courier), env-based credentials, Couriers settings page
+      (Connected / Not configured / Error, last sync). To do: http client (retry/backoff/timeout/
+      rate limit), test-connection button, Delhivery adapter, webhooks + signature
       verification + `webhook_events`, `jobs` table, cron routes + pg_cron/pg_net/Vault
       migration, polling in batches, Integration Health page, stub adapters + mapping files for
       the initial couriers, docs/ADDING_A_COURIER.md.
@@ -151,7 +163,7 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
 ### Phase 1 notes for later phases
 - Couriers are seeded with real names but `adapter_key = 'mock'` (UI shows "Simulated data").
   Switching a courier to its real adapter is a Phase 2 admin action.
-- `refreshShipmentTracking` passes empty credentials: Phase 2 adds decryption (TODO marked).
+- `refreshShipmentTracking` reads courier credentials from env via `createConfiguredAdapter`.
 - Dashboard tiles are basic (`shipment_status_summary` RPC); full KPIs are Phase 6.
 - The search is ILIKE over shipment columns; product/batch search and trigram ranking are Phase 3.
 

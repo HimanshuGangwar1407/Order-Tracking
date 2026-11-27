@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import clsx from "clsx";
-import type { NormalizedStatus } from "@/couriers/types";
+import type { NormalizedStatus } from "@/lib/couriers/types";
 import { STATUS_META, TONE_CLASSES } from "@/lib/status";
 
 export function StatusBadge({ status, className }: { status: NormalizedStatus; className?: string }) {
