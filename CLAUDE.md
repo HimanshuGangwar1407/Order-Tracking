@@ -50,6 +50,16 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
   later UPDATE. Anything derived from app_metadata must handle the UPDATE (see migration
   `..._sync_role_from_app_metadata.sql`). The PGlite harness mimics this two-step behaviour.
 
+## Vercel project in use
+- Team **Amorvet** (Pro, scope `amorvet-e31fbbd5`), project **`order_tracking`**, connected to
+  GitHub `HimanshuGangwar1407/Order-Tracking` (`main` → production, auto-deploys on push).
+- Production URL: https://ordertracking-phi.vercel.app. Functions run in `bom1` (Mumbai, next to
+  Supabase ap-south-1) via `vercel.json`; Node 24.x via `package.json` engines.
+- Supabase env vars come from the Vercel Supabase integration (resource `supabase-order-tracking`).
+  `CREDENTIALS_ENCRYPTION_KEY` and `CRON_SECRET` were added manually and must equal `.env.local`
+  (dev and prod share one database). Vercel CLI is logged in on this machine; folder is linked.
+- `npm run smoke` with `BASE_URL=https://ordertracking-phi.vercel.app` checks the live site.
+
 ## Environments
 - No Docker on the dev machine → **no `supabase start`**. Development runs against a hosted
   **Supabase dev project**; production uses a **separate Supabase project**.
