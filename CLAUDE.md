@@ -78,7 +78,7 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
 | `npm run dev` | Next.js dev server (http://localhost:3000) |
 | `npm run build` / `npm start` | Production build / serve |
 | `npm run lint` / `npm run typecheck` | ESLint / `next typegen && tsc --noEmit` |
-| `npm test` / `npm run test:watch` | Vitest (unit + PGlite DB tests). On Windows run from `C:\...` (upper-case drive): VS Code's `c:\...` terminal makes Vitest load twice ("failed to find the current suite") |
+| `npm test` / `npm run test:watch` | Vitest (unit + PGlite DB tests), via `scripts/vitest.mjs`, which upper-cases the Windows drive letter first (VS Code's `c:\...` cwd otherwise loads Vitest twice: "failed to find the current suite"). Use these scripts, not bare `npx vitest` |
 | `npm run check` | lint + typecheck + tests (run before every commit) |
 | `npm run db:link` | Link the Supabase dev project (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`) |
 | `npm run db:new -- <name>` | New migration file in `supabase/migrations/` |
