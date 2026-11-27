@@ -106,7 +106,7 @@ export async function listCourierOptions() {
 
 export async function getStatusSummary(since?: Date) {
   const supabase = await supabaseServer();
-  const { data, error } = await supabase.rpc("shipment_status_summary", { since: since?.toISOString() ?? null });
+  const { data, error } = await supabase.rpc("shipment_status_summary", since ? { since: since.toISOString() } : {});
   if (error) throw new Error(`Loading summary failed: ${error.message}`);
   return data ?? [];
 }

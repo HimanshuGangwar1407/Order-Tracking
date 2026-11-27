@@ -21,15 +21,14 @@ const cli = (args, opts = {}) => {
   return res.stdout;
 };
 
-need("SUPABASE_ACCESS_TOKEN");
+// Auth: either `npx supabase login` (stored by the CLI) or SUPABASE_ACCESS_TOKEN in .env.local.
+// SUPABASE_DB_PASSWORD is optional; the CLI reads it from the environment when it needs it.
 
 switch (command) {
   case "link":
-    need("SUPABASE_DB_PASSWORD");
     cli(["link", "--project-ref", need("SUPABASE_PROJECT_REF")]);
     break;
   case "push":
-    need("SUPABASE_DB_PASSWORD");
     cli(["db", "push", "--remote"]);
     break;
   case "types": {

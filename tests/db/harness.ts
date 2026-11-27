@@ -45,14 +45,23 @@ export async function createTestDb(): Promise<PGlite> {
   return db;
 }
 
-/** Insert an auth user (fires the profile trigger) and return its id. */
+/**
+ * Create an auth user the way Supabase Auth (GoTrue) does: INSERT with only provider metadata,
+ * then a separate UPDATE that sets custom app_metadata (our `role`).
+ */
 export async function createUser(db: PGlite, email: string, role?: string): Promise<string> {
-  const meta = role ? JSON.stringify({ role }) : "{}";
   const res = await db.query<{ id: string }>(
-    `insert into auth.users (email, raw_app_meta_data) values ($1, $2::jsonb) returning id`,
-    [email, meta],
+    `insert into auth.users (email, raw_app_meta_data) values ($1, '{"provider":"email"}'::jsonb) returning id`,
+    [email],
   );
-  return res.rows[0].id;
+  const id = res.rows[0].id;
+  if (role) {
+    await db.query(`update auth.users set raw_app_meta_data = raw_app_meta_data || $2::jsonb where id = $1`, [
+      id,
+      JSON.stringify({ role }),
+    ]);
+  }
+  return id;
 }
 
 /** Run `fn` as a signed-in user (role `authenticated` + JWT sub), like PostgREST does. */

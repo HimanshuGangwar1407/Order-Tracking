@@ -38,6 +38,18 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
 - **No Redis, no BullMQ, no Docker.** Background work = pg_cron → pg_net → protected Vercel
   route, plus a Postgres `jobs` table for retries.
 
+## Supabase project in use
+- Project **"Order Tracking"** (ref `aancqrgndnnvvwardljn`, region ap-south-1, org "Amorvet").
+  It is labelled *production* in Supabase but is **currently used for development** with demo
+  data (users `*@example.com`, orders `DEMO-*`). Remove demo data / create a separate dev
+  project before go-live (Phase 7 checklist).
+- The CLI is authenticated via `npx supabase login` on this machine and the folder is linked.
+- The CLI asks for consent before changing this project; agents must pass `--yes` only after
+  the user has approved the change, and use `--read-only` for inspection queries.
+- **Supabase Auth gotcha:** GoTrue INSERTs `auth.users` first and sets custom `app_metadata` in a
+  later UPDATE. Anything derived from app_metadata must handle the UPDATE (see migration
+  `..._sync_role_from_app_metadata.sql`). The PGlite harness mimics this two-step behaviour.
+
 ## Environments
 - No Docker on the dev machine → **no `supabase start`**. Development runs against a hosted
   **Supabase dev project**; production uses a **separate Supabase project**.
@@ -60,8 +72,9 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
 | `npm run db:link` | Link the Supabase dev project (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`) |
 | `npm run db:new -- <name>` | New migration file in `supabase/migrations/` |
 | `npm run db:migrate` | Apply pending migrations to the linked project |
-| `npm run db:types` | Regenerate `src/lib/supabase/database.types.ts` (hand-written until first run) |
+| `npm run db:types` | Regenerate `src/lib/supabase/database.types.ts` from the linked project (run after every migration) |
 | `npm run db:seed` | Demo users, couriers, products, customers, ~160 shipments with history (dev only; idempotent) |
+| `npm run smoke` | End-to-end check against the real project + running app (`npm run dev` first): per-role sign-in, RLS, pages |
 | `npm run cron:poll` etc. | *(Phase 2)* call a cron route locally with the `CRON_SECRET` header |
 
 ## Conventions
