@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { isCronRequest } from "@/server/cron/auth";
 import { syncShipwayOrders } from "@/server/imports/shipway-orders";
+import { recordSyncRun } from "@/server/couriers/sync";
 
 /**
  * Import new Shipway orders as shipments. Called every 15 minutes by pg_cron → pg_net (see
@@ -16,7 +17,12 @@ export async function POST(request: NextRequest) {
   }
   const started = Date.now();
   try {
-    const summary = await syncShipwayOrders(supabaseAdmin());
+    const db = supabaseAdmin();
+    const summary = await syncShipwayOrders(db);
+    if (summary.configured) {
+      const { data: c } = await db.from("couriers").select("id").eq("adapter_key", "shipway").limit(1).maybeSingle();
+      if (c) await recordSyncRun(db, c.id, "IMPORT", { ok: true, processed: summary.imported, startedAt: new Date(started) });
+    }
     console.log("[cron] sync-shipway-orders", JSON.stringify({ ...summary, ms: Date.now() - started }));
     return Response.json({ ...summary, ms: Date.now() - started });
   } catch (error) {

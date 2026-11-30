@@ -199,7 +199,7 @@ To-do (tick each module once it is committed):
 - [x] **M6 Tracking:** Track page for many AWBs at once, and the public `/track/[id]` page
 - [x] **M7 Exceptions:** engine (cron) and queue
 - [x] **M8 Product trace:** search and export
-- [ ] **M9 Couriers:** page additions and courier performance
+- [x] **M9 Couriers:** page additions and courier performance
 - [ ] **M10 Reports:** reports, exports and schedules
 - [ ] **M11 Notifications:**
   - templates, rules and outbox
