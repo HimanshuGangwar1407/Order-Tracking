@@ -128,3 +128,13 @@ export function nextPollAt(status: NormalizedStatus, lastEventAt: string | null,
   })();
   return new Date(now.getTime() + minutes * 60_000).toISOString();
 }
+
+/**
+ * After a failed tracking call: retry with exponential backoff (15 min, 30, 60 … capped at 24h)
+ * plus up to 10% jitter so failing shipments don't all retry in the same run.
+ */
+export function pollRetryAt(errorCount: number, now: Date = new Date(), random: () => number = Math.random): string {
+  const minutes = Math.min(24 * 60, 15 * 2 ** Math.max(0, errorCount - 1));
+  const jitter = minutes * 0.1 * random();
+  return new Date(now.getTime() + (minutes + jitter) * 60_000).toISOString();
+}

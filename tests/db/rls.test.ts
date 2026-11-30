@@ -104,17 +104,17 @@ describe("dashboard summary", () => {
 
 describe("couriers credential protection", () => {
   it("staff can read courier metadata but never credentials", async () => {
-    expect(await asUser(db, ids.admin, () => count(`select id, name from public.couriers`))).toBe(1);
+    expect(await asUser(db, ids.admin, () => count(`select id, name from public.couriers where id = $1`, [courierId]))).toBe(1);
     await expect(asUser(db, ids.admin, () => db.query(`select credentials_encrypted from public.couriers`))).rejects.toThrow(
       /permission denied/,
     );
   });
 
   it("only admin can enable/disable couriers", async () => {
-    await asUser(db, ids.dispatch, () => db.query(`update public.couriers set is_enabled = true`));
-    expect((await db.query<{ is_enabled: boolean }>(`select is_enabled from public.couriers`)).rows[0].is_enabled).toBe(false);
-    await asUser(db, ids.admin, () => db.query(`update public.couriers set is_enabled = true`));
-    expect((await db.query<{ is_enabled: boolean }>(`select is_enabled from public.couriers`)).rows[0].is_enabled).toBe(true);
+    await asUser(db, ids.dispatch, () => db.query(`update public.couriers set is_enabled = true where id = $1`, [courierId]));
+    expect((await db.query<{ is_enabled: boolean }>(`select is_enabled from public.couriers where id = $1`, [courierId])).rows[0].is_enabled).toBe(false);
+    await asUser(db, ids.admin, () => db.query(`update public.couriers set is_enabled = true where id = $1`, [courierId]));
+    expect((await db.query<{ is_enabled: boolean }>(`select is_enabled from public.couriers where id = $1`, [courierId])).rows[0].is_enabled).toBe(true);
   });
 });
 

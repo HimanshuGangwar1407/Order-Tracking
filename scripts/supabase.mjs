@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
-const [command] = process.argv.slice(2);
+const [command, ...extra] = process.argv.slice(2);
 const need = (name) => {
   if (!process.env[name]) {
     console.error(`Missing ${name}. Add it to .env.local (see .env.example).`);
@@ -29,7 +29,7 @@ switch (command) {
     cli(["link", "--project-ref", need("SUPABASE_PROJECT_REF")]);
     break;
   case "push":
-    cli(["db", "push", "--remote"]);
+    cli(["db", "push", "--remote", ...extra]);
     break;
   case "types": {
     const out = cli(["gen", "types", "--remote", "--lang", "typescript", "--schema", "public"], { capture: true });

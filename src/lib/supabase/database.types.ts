@@ -467,6 +467,59 @@ export type Database = {
           },
         ]
       }
+      webhook_events: {
+        Row: {
+          courier_code: string
+          courier_id: string | null
+          dedupe_key: string
+          error: string | null
+          headers: Json
+          id: string
+          payload: Json | null
+          processed_at: string | null
+          raw_body: string
+          received_at: string
+          signature_valid: boolean
+          updates_applied: number | null
+        }
+        Insert: {
+          courier_code: string
+          courier_id?: string | null
+          dedupe_key: string
+          error?: string | null
+          headers?: Json
+          id?: string
+          payload?: Json | null
+          processed_at?: string | null
+          raw_body: string
+          received_at?: string
+          signature_valid: boolean
+          updates_applied?: number | null
+        }
+        Update: {
+          courier_code?: string
+          courier_id?: string | null
+          dedupe_key?: string
+          error?: string | null
+          headers?: Json
+          id?: string
+          payload?: Json | null
+          processed_at?: string | null
+          raw_body?: string
+          received_at?: string
+          signature_valid?: boolean
+          updates_applied?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "webhook_events_courier_id_fkey"
+            columns: ["courier_id"]
+            isOneToOne: false
+            referencedRelation: "couriers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -480,6 +533,7 @@ export type Database = {
         Args: { roles: Database["public"]["Enums"]["user_role"][] }
         Returns: boolean
       }
+      invoke_cron_route: { Args: { job: string }; Returns: number }
       is_staff: { Args: never; Returns: boolean }
       shipment_status_summary: {
         Args: { since?: string }

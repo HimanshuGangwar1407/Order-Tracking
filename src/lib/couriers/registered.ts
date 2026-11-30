@@ -7,3 +7,4 @@
  * (Explicit exports keep the serverless bundle deterministic: no filesystem discovery.)
  */
 export { mockCourier } from "./mock/adapter";
+export { ekartCourier } from "./ekart/adapter";

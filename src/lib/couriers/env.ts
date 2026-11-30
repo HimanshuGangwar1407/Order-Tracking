@@ -14,6 +14,9 @@ const FIELD: Record<CourierEnvKey, keyof CourierCredentials> = {
   API_TOKEN: "apiToken",
   BASE_URL: "baseUrl",
   WEBHOOK_SECRET: "webhookSecret",
+  CLIENT_ID: "clientId",
+  USERNAME: "username",
+  PASSWORD: "password",
 };
 
 export function courierEnvVarName(definition: Pick<CourierDefinition, "envPrefix">, key: CourierEnvKey): string {

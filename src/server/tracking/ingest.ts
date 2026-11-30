@@ -3,7 +3,7 @@ import type { Database, Tables } from "@/lib/supabase/database.types";
 import { createConfiguredAdapter, getMapping } from "@/lib/couriers/registry";
 import { CourierNotConfigured, type NormalizedStatus, type TrackingResult } from "@/lib/couriers/types";
 import { normalizeEvents, type EventSource } from "./normalize";
-import { deriveShipmentState, nextPollAt, type ShipmentState } from "./state";
+import { deriveShipmentState, nextPollAt, pollRetryAt, type ShipmentState } from "./state";
 
 /**
  * Tracking ingest: the single path by which courier events enter the database, whether they
@@ -122,9 +122,10 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
       .from("couriers")
       .update({ last_sync_at: now.toISOString(), last_error: message.slice(0, 500), last_error_at: now.toISOString() })
       .eq("id", courier.id);
+    const errors = shipment.poll_error_count + 1;
     await db
       .from("shipments")
-      .update({ poll_error_count: shipment.poll_error_count + 1 })
+      .update({ poll_error_count: errors, next_poll_at: pollRetryAt(errors, now) })
       .eq("id", shipment.id);
     throw err;
   }

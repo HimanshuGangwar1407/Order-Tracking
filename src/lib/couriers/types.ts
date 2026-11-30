@@ -68,6 +68,12 @@ export interface CreateShipmentInput {
   paymentType: "PREPAID" | "COD";
   codAmount?: number | null;
   items: { sku: string; name: string; qty: number }[];
+  /**
+   * Courier-specific fields that have no shared equivalent (e.g. Ekart's GST fields). Merged
+   * over the courier's defaults from `couriers.settings` and validated by the adapter's own
+   * zod schema, which names any required field that is still missing.
+   */
+  courierOptions?: Record<string, unknown>;
 }
 
 export interface CreateShipmentResult {
@@ -160,14 +166,18 @@ export interface AdapterCapabilities {
 /**
  * Courier credentials come from environment variables named `<PREFIX>_<KEY>`, e.g.
  * `DELHIVERY_API_TOKEN`, `DELHIVERY_BASE_URL`, `DELHIVERY_WEBHOOK_SECRET` (see ./env.ts).
+ * Couriers that log in instead of using a fixed token use CLIENT_ID / USERNAME / PASSWORD.
  */
-export const COURIER_ENV_KEYS = ["API_TOKEN", "BASE_URL", "WEBHOOK_SECRET"] as const;
+export const COURIER_ENV_KEYS = ["API_TOKEN", "BASE_URL", "WEBHOOK_SECRET", "CLIENT_ID", "USERNAME", "PASSWORD"] as const;
 export type CourierEnvKey = (typeof COURIER_ENV_KEYS)[number];
 
 export interface CourierCredentials {
   apiToken?: string;
   baseUrl?: string;
   webhookSecret?: string;
+  clientId?: string;
+  username?: string;
+  password?: string;
 }
 
 /** Credentials (from env) and per-courier settings (from `couriers.settings`) for an adapter. */
@@ -210,6 +220,11 @@ export interface CourierDefinition {
   env: { required: readonly CourierEnvKey[]; optional?: readonly CourierEnvKey[] };
   /** True for the mock courier: data is simulated, never sent to a real courier. */
   simulated?: boolean;
+  /**
+   * Scheduled polling limits. `concurrency` = max parallel tracking calls to this courier in one
+   * poll run. Use the courier's documented rate limit; be conservative when none is documented.
+   */
+  polling?: { concurrency: number };
   mapping: StatusMapping;
   createAdapter: AdapterFactory;
 }

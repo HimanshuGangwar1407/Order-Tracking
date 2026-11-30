@@ -43,9 +43,12 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
 - Project **"Order Tracking"** (ref `aancqrgndnnvvwardljn`, region ap-south-1, org "Amorvet").
   It is labelled *production* in Supabase and is shared by local dev and the live site.
   **Demo data was deleted on 2026-11-30** at the user's request: the only account is the user's
-  admin, the only courier is Delhivery. **Do not run `npm run db:seed` against it** (it would
-  re-create the sample data); `npm run smoke` still expects the sample logins and must be
-  reworked to create and clean up its own test data.
+  admin; couriers are Delhivery (still `adapter_key = 'mock'`) and Ekart (real adapter, added by
+  migration `20261130000001`). **Do not run `npm run db:seed` against it** (it would re-create
+  the sample data). `npm run smoke` creates and deletes its own temporary users/shipment.
+- **pg_cron polling** (`poll-tracking`, every 15 min) only fires once Vault holds `app_url` and
+  `cron_secret` (= `CRON_SECRET`). Set them only after the cron route is deployed to that URL:
+  `select vault.create_secret('<url>', 'app_url'); select vault.create_secret('<secret>', 'cron_secret');`
 - The CLI is authenticated via `npx supabase login` on this machine and the folder is linked.
 - The CLI asks for consent before changing this project; agents must pass `--yes` only after
   the user has approved the change, and use `--read-only` for inspection queries.
@@ -88,8 +91,8 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
 | `npm run db:types` | Regenerate `src/lib/supabase/database.types.ts` from the linked project (run after every migration) |
 | `npm run db:seed` | Demo users, couriers, products, customers, ~160 shipments with history (dev only; idempotent) |
 | `npm run admin:create` | Create/promote an admin from `ADMIN_EMAIL` + `ADMIN_PASSWORD` in `.env.local` (remove the password afterwards) |
-| `npm run smoke` | End-to-end check against the real project + running app (`npm run dev` first): per-role sign-in, RLS, pages |
-| `npm run cron:poll` etc. | *(Phase 2)* call a cron route locally with the `CRON_SECRET` header |
+| `npm run smoke` | End-to-end check against the real project + running app (`npm run dev` first): creates temporary per-role users + a shipment, checks RLS, Delhivery refresh, Ekart test connection (read-only; also tracks `EKART_SMOKE_TRACKING_ID` if set), cron/webhook routes and pages, then deletes everything it created |
+| `npm run cron:poll` | POST `/api/cron/poll-tracking` locally with the `CRON_SECRET` header (`BASE_URL` to target another host) |
 
 ## Conventions
 - **Supabase clients**: `lib/supabase/browser.ts` (anon key), `lib/supabase/server.ts`
@@ -112,7 +115,8 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
   **Never invent courier endpoints, fields or auth schemes.** Unknowns are marked
   `// TODO(courier-docs): ...` and throw `NotImplementedByAdapter`.
 - **Courier credentials come from env variables**, not the database: `<COURIER>_API_TOKEN`,
-  `<COURIER>_BASE_URL`, `<COURIER>_WEBHOOK_SECRET` (only the ones the courier needs), in
+  `<COURIER>_BASE_URL`, `<COURIER>_WEBHOOK_SECRET`, or for login-based APIs `<COURIER>_CLIENT_ID`,
+  `<COURIER>_USERNAME`, `<COURIER>_PASSWORD` (only the ones the courier needs), in
   `.env.local` (dev) and Vercel Environment Variables (prod), listed in `.env.example`.
   A courier is **enabled only if** its required env variables are present (and `couriers.is_enabled`
   is on); otherwise `createConfiguredAdapter` throws `CourierNotConfigured`. The Couriers page
@@ -142,13 +146,16 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
       items, tracking_events, audit_log) + RLS, Auth (login, invite-only, roles), app shell with
       sidebar, CarrierAdapter interface + status enum + mock adapter + mapping, tracking ingest
       service, seed script, Shipments list and detail page with timeline, Vitest tests.
-- [ ] **Phase 2: Courier integration layer.** *In progress on `feature/delhivery-integration`.*
-      Done: registry (one line per courier), env-based credentials, Couriers settings page
-      (Connected / Not configured / Error, last sync). To do: http client (retry/backoff/timeout/
-      rate limit), test-connection button, Delhivery adapter, webhooks + signature
-      verification + `webhook_events`, `jobs` table, cron routes + pg_cron/pg_net/Vault
-      migration, polling in batches, Integration Health page, stub adapters + mapping files for
-      the initial couriers, docs/ADDING_A_COURIER.md.
+- [ ] **Phase 2: Courier integration layer.** *In progress (`feature/delhivery-integration`,
+      `feature/ekart-integration`).* Done: registry (one line per courier), env-based credentials,
+      Couriers page (Connected / Not configured / Error, last sync, Test connection), http client
+      (timeout/retry/backoff/429), **Ekart adapter** (docs/couriers/ekart/spec.yaml: tracking,
+      create, cancel, label; token login with caching), `webhook_events` + `/api/webhooks/[courier]`
+      (store → verify → apply), `/api/cron/poll-tracking` + pg_cron/pg_net/Vault migration,
+      batched polling with per-courier concurrency and error backoff, docs/ADDING_A_COURIER.md.
+      To do: Delhivery adapter (needs a real AWB to confirm the response format), Ekart webhook
+      verification (spec doesn't say how the HMAC is sent), `jobs` table for webhook retries,
+      Integration Health page, Vault secrets once the cron route is on production.
 - [ ] **Phase 3: Shipment operations.** Create/edit form, CSV/Excel bulk import with preview, REST API
       `/api/v1` with API keys + OpenAPI/Swagger at `/api/docs`, global search + filters, map
       view, labels + POD files in Supabase Storage, Realtime live updates.

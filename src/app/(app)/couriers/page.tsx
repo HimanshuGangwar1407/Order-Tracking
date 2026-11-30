@@ -10,6 +10,7 @@ import { TONE_CLASSES } from "@/lib/status";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requirePagePermission } from "@/server/auth/session";
 import { getAppSettings } from "@/server/settings";
+import { TestConnectionButton } from "./test-connection-button";
 
 export const metadata: Metadata = { title: "Couriers" };
 
@@ -69,6 +70,9 @@ export default async function Page() {
                 {c.last_success_at ? (
                   <span className="text-xs text-slate-400">Last success: {formatDateTime(c.last_success_at, timezone)}</span>
                 ) : null}
+                <div className="mt-1">
+                  <TestConnectionButton courierId={c.id} disabled={!c.def || !c.env?.configured} />
+                </div>
               </div>
             </li>
           ))}
