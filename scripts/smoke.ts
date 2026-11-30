@@ -19,6 +19,7 @@ import { ekartStatusMap } from "../src/lib/couriers/ekart/status-map";
 import { delhiveryStatusMap } from "../src/lib/couriers/delhivery/status-map";
 import { shipwayStatusMap } from "../src/lib/couriers/shipway/status-map";
 import { refreshShipmentTracking } from "../src/server/tracking/ingest";
+import { syncShipwayOrders } from "../src/server/imports/shipway-orders";
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const PUB = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
@@ -194,6 +195,41 @@ async function main() {
     ok(false, `Shipway: ${e instanceof Error ? e.message : e}`);
   }
 
+  console.log("\nShipway order import (fake Shipway response, real database)");
+  if (process.env.SHIPWAY_API_TOKEN && process.env.SHIPWAY_BASE_URL) {
+    const fakeOrder = {
+      order_id: `SMOKE-${RUN}-SW`,
+      tracking_number: `SMKSW${RUN}`,
+      payment_method: "COD",
+      order_total: "499.00",
+      s_firstname: "Smoke",
+      s_lastname: "Test",
+      s_address: "1 Test Street",
+      s_city: "Delhi",
+      s_zipcode: "110001",
+      s_country: "IN",
+      weight: "500",
+      products: [{ product: "Smoke item", product_code: `SMK-SKU-${RUN}`, product_quantity: "2" }],
+    };
+    const fakeFetch = (async () => Response.json({ success: 1, error: "", message: [fakeOrder] })) as typeof fetch;
+    const first = await syncShipwayOrders(admin, { fetch: fakeFetch });
+    const second = await syncShipwayOrders(admin, { fetch: fakeFetch });
+    ok(first.imported === 1 && second.imported === 0 && second.existing === 1, `import is idempotent (first: ${first.imported} new, second: ${second.existing} existing)`);
+    const { data: imported } = await admin
+      .from("shipments")
+      .select("awb, payment_type, cod_amount, weight_kg, next_poll_at, courier:couriers(code), items:shipment_items(sku, qty)")
+      .eq("order_no", `SMOKE-${RUN}-SW`)
+      .maybeSingle();
+    ok(
+      imported?.courier?.code === "shipway" && imported.payment_type === "COD" && Number(imported.weight_kg) === 0.5 && imported.items.length === 1 && !!imported.next_poll_at,
+      `imported shipment: courier ${imported?.courier?.code}, ${imported?.payment_type}, ${imported?.weight_kg} kg, ${imported?.items.length} item(s), queued for tracking`,
+    );
+    // Its AWB is fake: keep the real poll (below, and pg_cron) from asking Shipway about it.
+    await admin.from("shipments").update({ next_poll_at: "2999-01-01T00:00:00Z" }).eq("order_no", `SMOKE-${RUN}-SW`);
+  } else {
+    console.log("  (Shipway not configured locally: skipped)");
+  }
+
   console.log(`\nRoutes at ${BASE}`);
   const cronNoSecret = await fetch(`${BASE}/api/cron/poll-tracking`, { method: "POST" });
   ok(cronNoSecret.status === 401, `cron without secret → ${cronNoSecret.status}`);
@@ -201,6 +237,11 @@ async function main() {
     const cron = await fetch(`${BASE}/api/cron/poll-tracking`, { method: "POST", headers: { "x-cron-secret": process.env.CRON_SECRET } });
     const body = (await cron.json().catch(() => ({}))) as { due?: number; processed?: number };
     ok(cron.status === 200, `cron poll-tracking → ${cron.status} (due ${body.due}, processed ${body.processed})`);
+    const sync = await fetch(`${BASE}/api/cron/sync-shipway-orders`, { method: "POST", headers: { "x-cron-secret": process.env.CRON_SECRET } });
+    const syncBody = (await sync.json().catch(() => ({}))) as { configured?: boolean; seen?: number; imported?: number };
+    ok(sync.status === 200 && syncBody.configured === true, `cron sync-shipway-orders → ${sync.status} (configured ${syncBody.configured}, seen ${syncBody.seen}, imported ${syncBody.imported})`);
+    const syncNoSecret = await fetch(`${BASE}/api/cron/sync-shipway-orders`, { method: "POST" });
+    ok(syncNoSecret.status === 401, `sync-shipway-orders without secret → ${syncNoSecret.status}`);
   }
   const hookBody = JSON.stringify({ id: `smoke-${RUN}`, status: "In Transit", ctime: Date.now(), desc: "smoke" });
   created.webhookKeys.push(RUN);

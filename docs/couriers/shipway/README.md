@@ -77,6 +77,34 @@ https://ordertracking-phi.vercel.app/api/webhooks/shipway?token=<SHIPWAY_WEBHOOK
 
 **Caveat:** the token travels in the URL, so it can show up in hosting request logs. If it leaks, change `SHIPWAY_WEBHOOK_SECRET` in `.env.local` and Vercel, then update the URL in Shipway.
 
+## Order import (Shipway → app)
+
+Shipments booked in Shipway are imported automatically, so nobody types them in:
+- **Code:** `src/server/imports/shipway-orders.ts`.
+- **Schedule:** pg_cron job `sync-shipway-orders` (migration `20261130000004`) runs at :07, :22, :37 and :52. It calls `/api/cron/sync-shipway-orders`. Locally, use `npm run cron:sync-shipway`.
+
+**How it reads orders:**
+- It calls `GET /api/getorders?date_from=<30 days ago>&date_to=<tomorrow>&page=N`, 100 orders per page.
+- *Verified live:* without dates, Shipway only returns a recent window, so dates are always sent.
+- An empty result is `{"success":1,"message":"No order found"}`.
+
+**Which orders become shipments:**
+- Only orders that have a `tracking_number` (AWB) are imported, as shipments on the Shipway courier.
+- Orders without an AWB, or without a usable delivery address, are skipped and counted.
+- Existing shipments (same courier + AWB) are left alone.
+
+**Field mapping:**
+- `order_id` → order no.
+- `invoice_number` → invoice no.
+- Shipping address, falling back to the billing address.
+- `weight` (grams) → kg, and `box_*` sizes in cm.
+- `order_total` → declared value.
+- A `payment_method` containing "COD" → COD, with the order total as the amount to collect.
+
+**Items:** imported only when `product_quantity` is present, since that is the documented quantity field. `getorders` examples show `amount` instead, which isn't documented, so it isn't used.
+
+**After import:** new shipments are queued for the next tracking poll (`next_poll_at = now`).
+
 ## Not wired up yet
 
 - **Booking and cancelling:** order push (`POST /api/v2orders`, with label generation), cancel (`POST /api/Cancel/`), manifest and pickup are documented. They come with the create-shipment UI (Phase 3).

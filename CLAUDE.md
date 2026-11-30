@@ -101,6 +101,7 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
 | `npm run admin:create` | Create/promote an admin from `ADMIN_EMAIL` + `ADMIN_PASSWORD` in `.env.local` (remove the password afterwards) |
 | `npm run smoke` | End-to-end check against the real project + running app (`npm run dev` first): creates temporary per-role users + a shipment, checks RLS, Delhivery refresh, Ekart test connection (read-only; also tracks `EKART_SMOKE_TRACKING_ID` if set), cron/webhook routes and pages, then deletes everything it created |
 | `npm run cron:poll` | POST `/api/cron/poll-tracking` locally with the `CRON_SECRET` header (`BASE_URL` to target another host) |
+| `npm run cron:sync-shipway` | POST `/api/cron/sync-shipway-orders` (import new Shipway orders as shipments) the same way |
 
 ## Conventions
 - **Supabase clients**: `lib/supabase/browser.ts` (anon key), `lib/supabase/server.ts`
@@ -169,7 +170,9 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
       Basic-auth token in `SHIPWAY_API_TOKEN`, tracking with scan history, all documented status
       codes mapped, webhook verified by `?token=<SHIPWAY_WEBHOOK_SECRET>` in the callback URL
       (Shipway documents no signing). Courier row: migration `20261130000003`. Booking/cancel
-      documented but not wired up (Phase 3).
+      documented but not wired up (Phase 3). **Shipway order import**: pg_cron
+      `sync-shipway-orders` (every 15 min at :07) imports Shipway orders with an AWB from the
+      last 30 days as shipments (`src/server/imports/shipway-orders.ts`, migration `…0004`).
       To do: Delhivery scan history + push webhooks (via Delhivery's integration team), Ekart webhook
       verification (spec doesn't say how the HMAC is sent; learn it from stored requests),
       `jobs` table for webhook retries, Integration Health page.

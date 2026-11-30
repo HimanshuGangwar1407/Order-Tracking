@@ -18,7 +18,8 @@
     "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
     "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke.ts",
     "admin:create": "tsx --env-file-if-exists=.env.local scripts/create-admin.ts",
-    "cron:poll": "node --env-file-if-exists=.env.local scripts/cron.mjs poll-tracking"
+    "cron:poll": "node --env-file-if-exists=.env.local scripts/cron.mjs poll-tracking",
+    "cron:sync-shipway": "node --env-file-if-exists=.env.local scripts/cron.mjs sync-shipway-orders"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
