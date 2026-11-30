@@ -30,6 +30,9 @@ const AUDIT_PAGES = ["/audit"];
 const DOWNLOADS: [string, RegExp][] = [
   ["/api/exports/trace?q=NUT-MULTI&format=xlsx", /spreadsheetml/],
   ["/api/exports/trace?q=B26&format=pdf", /application\/pdf/],
+  ["/api/exports/report?type=sla&format=xlsx&from=2026-09-01&to=2026-12-31", /spreadsheetml/],
+  ["/api/exports/report?type=cod&format=pdf&from=2026-09-01&to=2026-12-31", /application\/pdf/],
+  ["/api/exports/report?type=courier&format=csv", /text\/csv/],
 ];
 
 const PLACEHOLDER = /coming soon|\bPhase \d\b|Your Company|lorem ipsum/i;

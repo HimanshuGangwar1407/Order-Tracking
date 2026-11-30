@@ -200,7 +200,7 @@ To-do (tick each module once it is committed):
 - [x] **M7 Exceptions:** engine (cron) and queue
 - [x] **M8 Product trace:** search and export
 - [x] **M9 Couriers:** page additions and courier performance
-- [ ] **M10 Reports:** reports, exports and schedules
+- [x] **M10 Reports:** reports, exports and schedules
 - [ ] **M11 Notifications:**
   - templates, rules and outbox
   - email through Resend
