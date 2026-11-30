@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { isPublicPath } from "@/lib/public-paths";
 
 /**
  * Runs before every page request: refreshes the Supabase session cookie and sends signed-out
@@ -7,13 +8,11 @@ import { createServerClient } from "@supabase/ssr";
  * every page/action/route (requireUser / requireRole) and by RLS in the database.
  */
 
-const PUBLIC_PREFIXES = ["/login", "/setup", "/t/", "/api/"];
-
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const { pathname } = request.nextUrl;
-  const isPublic = PUBLIC_PREFIXES.some((p) => pathname === p.replace(/\/$/, "") || pathname.startsWith(p));
+  const isPublic = isPublicPath(pathname);
 
   if (!url || !key) {
     // Not configured yet: show the setup page instead of failing.

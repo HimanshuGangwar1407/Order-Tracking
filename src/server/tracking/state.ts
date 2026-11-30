@@ -114,17 +114,20 @@ export function daysInTransit(dispatchedAt: string | null, deliveredAt: string |
 }
 
 /**
- * When to poll this shipment next. Faster near delivery, slower when stale, never for final ones.
+ * When to poll this shipment next. `baseMinutes` is the polling interval from Settings (default
+ * 60). Faster near delivery (half, at least 15 min), slower before pickup (double) and when stale
+ * (6h after 3 quiet days, daily after a week), never for final statuses.
  */
-export function nextPollAt(status: NormalizedStatus, lastEventAt: string | null, now: Date = new Date()): string | null {
+export function nextPollAt(status: NormalizedStatus, lastEventAt: string | null, now: Date = new Date(), baseMinutes = 60): string | null {
   if (FINAL_STATUSES.has(status)) return null;
+  const base = Math.max(15, baseMinutes);
   const minutes = (() => {
-    if (status === "OUT_FOR_DELIVERY" || status === "DELIVERY_FAILED") return 30;
-    if (status === "CREATED" || status === "PICKUP_SCHEDULED") return 120;
+    if (status === "OUT_FOR_DELIVERY" || status === "DELIVERY_FAILED") return Math.max(15, Math.round(base / 2));
+    if (status === "CREATED" || status === "PICKUP_SCHEDULED") return base * 2;
     const staleHours = lastEventAt ? (now.getTime() - Date.parse(lastEventAt)) / 3_600_000 : 0;
-    if (staleHours > 7 * 24) return 24 * 60;
-    if (staleHours > 72) return 6 * 60;
-    return 60;
+    if (staleHours > 7 * 24) return Math.max(24 * 60, base);
+    if (staleHours > 72) return Math.max(6 * 60, base);
+    return base;
   })();
   return new Date(now.getTime() + minutes * 60_000).toISOString();
 }

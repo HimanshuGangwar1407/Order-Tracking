@@ -6,6 +6,21 @@ import { supabaseServer } from "@/lib/supabase/server";
 
 export interface LoginState {
   error?: string;
+  message?: string;
+}
+
+/** Base URL for links in auth emails (invite, password reset). */
+function appUrl(): string {
+  return (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+}
+
+export async function requestPasswordReset(_prev: LoginState, formData: FormData): Promise<LoginState> {
+  const email = z.email().safeParse(formData.get("email"));
+  if (!email.success) return { error: "Enter a valid email address" };
+  const supabase = await supabaseServer();
+  await supabase.auth.resetPasswordForEmail(email.data, { redirectTo: `${appUrl()}/auth/accept` });
+  // Same answer whether or not the account exists.
+  return { message: "If that email has an account, a reset link is on its way. Check your inbox." };
 }
 
 const schema = z.object({

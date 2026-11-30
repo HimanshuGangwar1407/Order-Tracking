@@ -14,6 +14,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <div style={{ "--brand": settings.brandColor } as CSSProperties}>
       <AppShell
         brandName={settings.companyName}
+        logoUrl={settings.logoUrl}
         items={items}
         user={{ name: user.fullName, email: user.email, roleLabel: ROLE_LABELS[user.role] }}
         signOutAction={signOut}

@@ -1,0 +1,111 @@
+/**
+ * Click-through check of every page, as an Admin and as a view-only Management user.
+ *   npm run dev                        (in one terminal)
+ *   npm run check:pages                (BASE_URL defaults to http://localhost:3000)
+ *
+ * Creates two temporary users, opens every page (and any extra paths given as arguments), and
+ * fails on HTTP errors, Next.js error pages, leftover placeholder text, or pages Management
+ * shouldn't reach. Deletes the temporary users afterwards. Changes no business data.
+ */
+import { randomBytes } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import { createServerClient } from "@supabase/ssr";
+import type { Database } from "../src/lib/supabase/database.types";
+
+const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const PUB = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
+const SECRET = process.env.SUPABASE_SECRET_KEY!;
+const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+const RUN = randomBytes(4).toString("hex");
+const PASSWORD = `Pages-${randomBytes(12).toString("base64url")}`;
+
+/** Pages every signed-in user can open. */
+const ALL_PAGES = ["/dashboard", "/shipments", "/track", "/exceptions", "/trace", "/cod-returns", "/reports"];
+/** Admin-only pages (Management is redirected to /dashboard). */
+const ADMIN_PAGES = ["/shipments/new", "/couriers", "/notifications", "/settings", "/users"];
+/** Management can read these too. */
+const AUDIT_PAGES = ["/audit"];
+
+const PLACEHOLDER = /coming soon|\bPhase \d\b|Your Company|lorem ipsum/i;
+const ERROR_PAGE = /Application error|Internal Server Error|This page could not be found|Unhandled Runtime Error/i;
+
+let failures = 0;
+const ok = (cond: unknown, label: string) => {
+  console.log(`${cond ? "  ✓" : "  ✗"} ${label}`);
+  if (!cond) failures++;
+};
+
+const admin = createClient<Database>(URL_, SECRET, { auth: { persistSession: false, autoRefreshToken: false } });
+const users: string[] = [];
+
+async function createUser(role: "admin" | "management"): Promise<string> {
+  const email = `pages-${RUN}-${role}@example.com`;
+  const { data, error } = await admin.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true, app_metadata: { role }, user_metadata: { full_name: `Page check ${role}` } });
+  if (error || !data.user) throw new Error(`create ${role}: ${error?.message}`);
+  users.push(data.user.id);
+  await admin.from("profiles").update({ role, is_active: true }).eq("id", data.user.id);
+  return email;
+}
+
+async function cookieFor(email: string): Promise<string> {
+  const jar = new Map<string, string>();
+  const client = createServerClient<Database>(URL_, PUB, {
+    cookies: {
+      getAll: () => [...jar].map(([name, value]) => ({ name, value })),
+      setAll: (cookies) => cookies.forEach(({ name, value }) => (value ? jar.set(name, value) : jar.delete(name))),
+    },
+  });
+  const { error } = await client.auth.signInWithPassword({ email, password: PASSWORD });
+  if (error) throw new Error(`sign-in ${email}: ${error.message}`);
+  return [...jar].map(([n, v]) => `${n}=${v}`).join("; ");
+}
+
+async function open(path: string, cookie: string) {
+  const res = await fetch(`${BASE}${path}`, { headers: { cookie }, redirect: "manual" });
+  return { status: res.status, location: res.headers.get("location") ?? "", html: res.status === 200 ? await res.text() : "" };
+}
+
+function visible(html: string): string {
+  // Ignore script payloads (RSC data) so only rendered text is checked for placeholders.
+  return html.replace(/<script[\s\S]*?<\/script>/g, " ");
+}
+
+async function main() {
+  for (const v of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY"]) {
+    if (!process.env[v]) throw new Error(`Missing ${v} in .env.local`);
+  }
+  const extra = process.argv.slice(2).filter((a) => a.startsWith("/"));
+  const adminCookie = await cookieFor(await createUser("admin"));
+  const mgmtCookie = await cookieFor(await createUser("management"));
+
+  console.log(`\nAdmin at ${BASE}`);
+  for (const path of [...ALL_PAGES, ...ADMIN_PAGES, ...AUDIT_PAGES, ...extra]) {
+    const r = await open(path, adminCookie);
+    const text = visible(r.html);
+    ok(r.status === 200 && !ERROR_PAGE.test(text) && !PLACEHOLDER.test(text), `${path} → ${r.status}${PLACEHOLDER.test(text) ? " (placeholder text)" : ""}${ERROR_PAGE.test(text) ? " (error page)" : ""}`);
+  }
+
+  console.log(`\nManagement (view only) at ${BASE}`);
+  for (const path of [...ALL_PAGES, ...AUDIT_PAGES]) {
+    const r = await open(path, mgmtCookie);
+    ok(r.status === 200 && !ERROR_PAGE.test(visible(r.html)), `${path} → ${r.status}`);
+  }
+  for (const path of ADMIN_PAGES) {
+    const r = await open(path, mgmtCookie);
+    ok(r.status === 307 && r.location.includes("/dashboard"), `${path} → redirected (${r.status})`);
+  }
+}
+
+main()
+  .catch((e) => {
+    console.error(e instanceof Error ? e.message : e);
+    failures++;
+  })
+  .finally(async () => {
+    for (const id of users) {
+      await admin.from("audit_log").delete().eq("actor_id", id);
+      await admin.auth.admin.deleteUser(id);
+    }
+    console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll page checks passed");
+    process.exit(failures ? 1 : 0);
+  });

@@ -183,7 +183,7 @@ To-do (tick each module once it is committed):
   - report_schedules, sync_runs
   - new settings columns
   - Storage buckets, Realtime, RPCs, RLS
-- [ ] **M2 Settings, Users, audit log, branding:**
+- [x] **M2 Settings, Users, audit log, branding:**
   - Settings: company profile, logo, SLA rules, thresholds, time zone, demo removal
   - Users: invite, roles, deactivate
   - audit log viewer

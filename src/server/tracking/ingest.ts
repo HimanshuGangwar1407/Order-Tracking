@@ -19,6 +19,15 @@ type ShipmentForIngest = Pick<
 > &
   Partial<Pick<Tables<"shipments">, "ship_to_name">>;
 
+/** Polling interval from Settings, cached for 5 minutes per server instance. */
+let intervalCache: { minutes: number; until: number } | null = null;
+async function pollingInterval(db: Db): Promise<number> {
+  if (intervalCache && intervalCache.until > Date.now()) return intervalCache.minutes;
+  const { data } = await db.from("app_settings").select("polling_interval_minutes").maybeSingle();
+  intervalCache = { minutes: data?.polling_interval_minutes ?? 60, until: Date.now() + 5 * 60_000 };
+  return intervalCache.minutes;
+}
+
 export interface IngestOutcome {
   received: number;
   inserted: number;
@@ -74,7 +83,7 @@ export async function ingestTrackingResult(
       ...state,
       ...fill,
       edd,
-      next_poll_at: nextPollAt(state.current_status, state.last_event_at, now),
+      next_poll_at: nextPollAt(state.current_status, state.last_event_at, now, await pollingInterval(db)),
       poll_error_count: 0,
     })
     .eq("id", shipment.id);

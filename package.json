@@ -19,22 +19,29 @@
     "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke.ts",
     "admin:create": "tsx --env-file-if-exists=.env.local scripts/create-admin.ts",
     "cron:poll": "node --env-file-if-exists=.env.local scripts/cron.mjs poll-tracking",
-    "cron:sync-shipway": "node --env-file-if-exists=.env.local scripts/cron.mjs sync-shipway-orders"
+    "cron:sync-shipway": "node --env-file-if-exists=.env.local scripts/cron.mjs sync-shipway-orders",
+    "check:pages": "tsx --env-file-if-exists=.env.local scripts/check-pages.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",
     "clsx": "^2.1.1",
+    "exceljs": "^4.4.0",
+    "leaflet": "^1.9.4",
     "lucide-react": "^1.82.0",
     "next": "16.4.6",
+    "pdf-lib": "^1.17.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "react-leaflet": "^5.0.0",
+    "recharts": "^3.11.3",
     "server-only": "^0.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.0",
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^24.19.4",
     "@types/react": "^19",
     "@types/react-dom": "^19",
