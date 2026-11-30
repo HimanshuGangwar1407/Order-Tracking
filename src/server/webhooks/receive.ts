@@ -83,7 +83,16 @@ export async function receiveWebhook(
   if (!eventId) return { status: 200, body: { ok: true, duplicate: true } };
 
   if (!adapter) return { status: 503, body: { error: "courier not configured" } };
-  if (!verified) return { status: 401, body: { error: "signature not verified" } };
+  if (!verified) {
+    if (!adapter.capabilities.webhooks) {
+      // Verification for this courier isn't implemented yet (its docs don't say how). Accept and
+      // store, never apply: rejecting would make the courier retry or disable the webhook, and the
+      // stored requests show how they're signed. Polling keeps tracking current meanwhile.
+      await markEvent(db, eventId, 0, "not applied: webhook verification not implemented for this courier");
+      return { status: 202, body: { ok: true, applied: 0, note: "stored; verification pending" } };
+    }
+    return { status: 401, body: { error: "signature not verified" } };
+  }
   if (!courier.is_enabled) {
     await markEvent(db, eventId, 0, "courier disabled: not applied");
     return { status: 202, body: { ok: true, applied: 0, note: "courier disabled" } };

@@ -159,9 +159,16 @@ async function main() {
   const hookBody = JSON.stringify({ id: `smoke-${RUN}`, status: "In Transit", ctime: Date.now(), desc: "smoke" });
   created.webhookKeys.push(RUN);
   const hook = await fetch(`${BASE}/api/webhooks/ekart`, { method: "POST", headers: { "content-type": "application/json" }, body: hookBody });
-  ok(hook.status === 401, `unverified Ekart webhook rejected → ${hook.status}`);
-  const { data: storedHook } = await admin.from("webhook_events").select("signature_valid").like("raw_body", `%smoke-${RUN}%`).maybeSingle();
-  ok(storedHook && storedHook.signature_valid === false, "unverified webhook stored for inspection, not applied");
+  ok(hook.status === 202, `unverified Ekart webhook stored, not applied → ${hook.status}`);
+  const { data: storedHook } = await admin
+    .from("webhook_events")
+    .select("signature_valid, updates_applied, processed_at")
+    .like("raw_body", `%smoke-${RUN}%`)
+    .maybeSingle();
+  ok(
+    storedHook && storedHook.signature_valid === false && storedHook.updates_applied === 0 && storedHook.processed_at,
+    "unverified webhook stored for inspection, 0 updates applied",
+  );
   const unknown = await fetch(`${BASE}/api/webhooks/nope`, { method: "POST", body: "{}" });
   ok(unknown.status === 404, `webhook for unknown courier → ${unknown.status}`);
 
