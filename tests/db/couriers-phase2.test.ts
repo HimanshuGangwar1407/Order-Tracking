@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
-import { asUser, createTestDb, createUser } from "./harness";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { asUser, createTestDb, createUser, MIGRATIONS_DIR } from "./harness";
 
 let db: PGlite;
 let admin: string;
@@ -35,6 +37,22 @@ describe("cron + Ekart setup", () => {
     await expect(asUser(db, admin, () => db.query(`select public.invoke_cron_route('poll-tracking')`))).rejects.toThrow(
       /permission denied/,
     );
+  });
+
+  it("switches a simulated Delhivery row to the real integration and nothing else", async () => {
+    await db.query(
+      `insert into public.couriers (code, name, adapter_key, settings, last_error, last_error_at)
+       values ('delhivery', 'Delhivery', 'mock', '{"demo": true, "note": "simulated", "keep": 1}', 'old', now()),
+              ('dtdc', 'DTDC', 'mock', '{"demo": true}', null, null)`,
+    );
+    const sql = readFileSync(join(MIGRATIONS_DIR, "20261130000002_delhivery_live.sql"), "utf8");
+    await db.exec(sql);
+    await db.exec(sql); // idempotent
+    const res = await db.query(`select code, adapter_key, settings, last_error from public.couriers where code in ('delhivery', 'dtdc') order by code`);
+    expect(res.rows).toEqual([
+      { code: "delhivery", adapter_key: "delhivery", settings: { keep: 1 }, last_error: null },
+      { code: "dtdc", adapter_key: "mock", settings: { demo: true }, last_error: null },
+    ]);
   });
 
   it("adds Ekart as an enabled courier using the ekart adapter", async () => {

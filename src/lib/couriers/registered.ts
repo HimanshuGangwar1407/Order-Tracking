@@ -8,3 +8,4 @@
  */
 export { mockCourier } from "./mock/adapter";
 export { ekartCourier } from "./ekart/adapter";
+export { delhiveryCourier } from "./delhivery/adapter";

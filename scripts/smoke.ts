@@ -3,10 +3,11 @@
  *   npm run dev            (in one terminal)
  *   npm run smoke          (in another; BASE_URL defaults to http://localhost:3000)
  *
- * Creates its own temporary users (one per role) and one temporary shipment on the Delhivery
- * courier, checks RLS, tracking refresh, the cron and webhook routes and real pages, then deletes
- * everything it created, even when a check fails. Real courier APIs are only called read-only:
- * Ekart "test connection", plus tracking for EKART_SMOKE_TRACKING_ID when you set one.
+ * Creates its own temporary users (one per role), a temporary simulated courier and one shipment
+ * on it, checks RLS, tracking refresh, the cron and webhook routes and real pages, then deletes
+ * everything it created, even when a check fails. Real couriers are only called read-only:
+ * Ekart and Delhivery "test connection", plus tracking for EKART_SMOKE_TRACKING_ID /
+ * DELHIVERY_SMOKE_AWB when you set them. Real courier rows are never touched.
  */
 import { randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
@@ -15,6 +16,7 @@ import type { Database } from "../src/lib/supabase/database.types";
 import { createConfiguredAdapter } from "../src/lib/couriers/registry";
 import { mapRawStatus } from "../src/lib/couriers/mapping";
 import { ekartStatusMap } from "../src/lib/couriers/ekart/status-map";
+import { delhiveryStatusMap } from "../src/lib/couriers/delhivery/status-map";
 import { refreshShipmentTracking } from "../src/server/tracking/ingest";
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -33,7 +35,7 @@ const ok = (cond: unknown, label: string) => {
 };
 
 const admin = createClient<Database>(URL_, SECRET, { auth: { persistSession: false, autoRefreshToken: false } });
-const created = { users: [] as string[], shipments: [] as string[], webhookKeys: [] as string[] };
+const created = { users: [] as string[], shipments: [] as string[], couriers: [] as string[], webhookKeys: [] as string[] };
 const email = (role: Role) => `smoke-${RUN}-${role}@example.com`;
 
 /** Sign in like the browser would and return the cookie header @supabase/ssr produces. */
@@ -68,8 +70,14 @@ async function setup() {
     created.users.push(data.user.id);
     await admin.from("profiles").update({ role, is_active: true }).eq("id", data.user.id);
   }
-  const { data: delhivery } = await admin.from("couriers").select("id, adapter_key").eq("code", "delhivery").single();
-  if (!delhivery) throw new Error("Delhivery courier row missing");
+  // A throwaway simulated courier, so the test never calls a real courier with a fake AWB.
+  const { data: courier, error: courierError } = await admin
+    .from("couriers")
+    .insert({ code: `smoke_${RUN}`, name: `Smoke test ${RUN}`, adapter_key: "mock", is_enabled: true })
+    .select("id")
+    .single();
+  if (courierError || !courier) throw new Error(`create courier: ${courierError?.message}`);
+  created.couriers.push(courier.id);
   const { data: shipment, error } = await admin
     .from("shipments")
     .insert({
@@ -79,7 +87,7 @@ async function setup() {
       ship_to_city: "Delhi",
       ship_to_postal_code: "110001",
       ship_to_country: "IN",
-      courier_id: delhivery.id,
+      courier_id: courier.id,
       awb: `SMK${RUN.toUpperCase()}`,
       dispatched_at: new Date(Date.now() - 3 * 86_400_000).toISOString(),
     })
@@ -87,12 +95,13 @@ async function setup() {
     .single();
   if (error || !shipment) throw new Error(`create shipment: ${error?.message}`);
   created.shipments.push(shipment.id);
-  return { shipment: shipment as { id: string; awb: string }, delhiveryAdapter: delhivery.adapter_key };
+  return { shipment: shipment as { id: string; awb: string } };
 }
 
 async function cleanup() {
   if (created.shipments.length) await admin.from("shipments").delete().in("id", created.shipments);
   await admin.from("shipments").delete().like("order_no", `SMOKE-${RUN}%`);
+  if (created.couriers.length) await admin.from("couriers").delete().in("id", created.couriers);
   if (created.webhookKeys.length) await admin.from("webhook_events").delete().like("raw_body", `%smoke-${RUN}%`);
   if (created.users.length) await admin.from("audit_log").delete().in("actor_id", created.users);
   for (const id of created.users) await admin.auth.admin.deleteUser(id);
@@ -103,7 +112,7 @@ async function main() {
     if (!process.env[v]) throw new Error(`Missing ${v}`);
   }
   console.log(`Setup (run ${RUN}): temporary users and shipment`);
-  const { shipment, delhiveryAdapter } = await setup();
+  const { shipment } = await setup();
 
   console.log("\nRLS (direct, per role)");
   for (const role of ROLES) {
@@ -127,9 +136,28 @@ async function main() {
   const anonRead = await anon.from("shipments").select("id").limit(1);
   ok(!!anonRead.error || (anonRead.data ?? []).length === 0, "anonymous visitor: sees no shipments");
 
-  console.log(`\nDelhivery tracking refresh (adapter: ${delhiveryAdapter})`);
+  console.log("\nTracking refresh through ingest (temporary simulated courier)");
   const outcome = await refreshShipmentTracking(admin, shipment.id);
   ok(outcome.inserted > 0, `refreshed ${shipment.awb}: ${outcome.inserted} events, status ${outcome.previousStatus} → ${outcome.state.current_status}`);
+
+  console.log("\nDelhivery (live, read-only)");
+  try {
+    const delhivery = createConfiguredAdapter("delhivery", {});
+    const test = await delhivery.testConnection();
+    ok(test.ok, `Delhivery test connection: ${test.message}`);
+    const awb = process.env.DELHIVERY_SMOKE_AWB?.trim();
+    if (awb) {
+      const result = await delhivery.getTracking({ awb });
+      const latest = result.events.at(-1);
+      ok(result.events.length > 0, `Delhivery tracking ${awb}: latest "${latest?.rawCode}" → ${latest ? mapRawStatus(delhiveryStatusMap, latest) ?? "UNMAPPED" : "-"}`);
+    } else {
+      console.log("  (set DELHIVERY_SMOKE_AWB to also track a real Delhivery shipment)");
+    }
+  } catch (e) {
+    ok(false, `Delhivery: ${e instanceof Error ? e.message : e}`);
+  }
+  const { data: dlRow } = await admin.from("couriers").select("adapter_key").eq("code", "delhivery").single();
+  ok(dlRow?.adapter_key === "delhivery", `Delhivery courier uses the real integration (adapter_key = ${dlRow?.adapter_key})`);
 
   console.log("\nEkart (live, read-only)");
   try {

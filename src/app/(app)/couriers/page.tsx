@@ -63,7 +63,12 @@ export default async function Page() {
                 <Problem state={c.state} env={c.env} lastError={c.last_error} registered={!!c.def} />
               </div>
               <div className="flex shrink-0 flex-col gap-1 text-sm sm:items-end">
-                <ConnectionBadge state={c.state} />
+                {c.def?.simulated && c.state === "connected" ? (
+                  // Grey, not green: a simulated courier never talks to a real courier.
+                  <ConnectionBadge state="not_configured" label="Simulated" />
+                ) : (
+                  <ConnectionBadge state={c.state} />
+                )}
                 <span className="text-slate-500">
                   Last sync: {c.last_sync_at ? formatDateTime(c.last_sync_at, timezone) : "never"}
                 </span>
@@ -89,7 +94,11 @@ export default async function Page() {
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-medium text-slate-900">{def.displayName}</span>
                 <code className="text-xs text-slate-500">{def.key}</code>
-                <ConnectionBadge state={env.configured ? "connected" : "not_configured"} label={env.configured ? "Ready" : undefined} />
+                {def.simulated ? (
+                  <ConnectionBadge state="not_configured" label="Simulated" />
+                ) : (
+                  <ConnectionBadge state={env.configured ? "connected" : "not_configured"} label={env.configured ? "Ready" : undefined} />
+                )}
               </div>
               {env.variables.length === 0 ? (
                 <p className="mt-1 text-sm text-slate-500">No environment variables needed.</p>

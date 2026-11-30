@@ -43,8 +43,8 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
 - Project **"Order Tracking"** (ref `aancqrgndnnvvwardljn`, region ap-south-1, org "Amorvet").
   It is labelled *production* in Supabase and is shared by local dev and the live site.
   **Demo data was deleted on 2026-11-30** at the user's request: the only account is the user's
-  admin; couriers are Delhivery (still `adapter_key = 'mock'`) and Ekart (real adapter, added by
-  migration `20261130000001`). **Do not run `npm run db:seed` against it** (it would re-create
+  admin; couriers are Delhivery and Ekart, both on their real adapters (migrations
+  `20261130000002` and `20261130000001`). No simulated couriers remain. **Do not run `npm run db:seed` against it** (it would re-create
   the sample data). `npm run smoke` creates and deletes its own temporary users/shipment.
 - **pg_cron polling is LIVE** since 2026-11-30: job `poll-tracking` (every 15 min) calls
   `invoke_cron_route`, which POSTs to Vault `app_url` (= https://ordertracking-phi.vercel.app)
@@ -162,7 +162,10 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
       (store → verify → apply), `/api/cron/poll-tracking` + pg_cron/pg_net/Vault migration,
       batched polling with per-courier concurrency and error backoff, docs/ADDING_A_COURIER.md.
       Live on production (main) since 2026-11-30, polling and Ekart webhook registration active.
-      To do: Delhivery adapter (needs a real AWB to confirm the response format), Ekart webhook
+      **Delhivery adapter** live (docs/couriers/delhivery/README.md): tracking reads the documented
+      `Shipment.Status`; the scan-history layout isn't documented, so check the raw payload of the
+      first real shipment and add scans then. Create/cancel/label/POD not wired up yet.
+      To do: Delhivery scan history + push webhooks (via Delhivery's integration team), Ekart webhook
       verification (spec doesn't say how the HMAC is sent; learn it from stored requests),
       `jobs` table for webhook retries, Integration Health page.
 - [ ] **Phase 3: Shipment operations.** Create/edit form, CSV/Excel bulk import with preview, REST API
