@@ -205,7 +205,7 @@ To-do (tick each module once it is committed):
   - templates, rules and outbox
   - email through Resend
   - SMS and WhatsApp interfaces
-- [ ] **M12 COD & Returns**
+- [x] **M12 COD & Returns**
 - [ ] **M13 Dashboard:** date ranges, charts, Realtime
 - [ ] **M14 Finish:** loading and error states, responsive check, docs (README, ARCHITECTURE), full test pass
 
