@@ -59,4 +59,10 @@ describe("cron + Ekart setup", () => {
     const res = await db.query(`select code, name, adapter_key, is_enabled from public.couriers where code = 'ekart'`);
     expect(res.rows).toEqual([{ code: "ekart", name: "Ekart", adapter_key: "ekart", is_enabled: true }]);
   });
+
+  it("adds Shipway as an enabled courier using the shipway adapter (idempotent)", async () => {
+    await db.exec(readFileSync(join(MIGRATIONS_DIR, "20261130000003_shipway_courier.sql"), "utf8"));
+    const res = await db.query(`select code, name, adapter_key, is_enabled from public.couriers where code = 'shipway'`);
+    expect(res.rows).toEqual([{ code: "shipway", name: "Shipway", adapter_key: "shipway", is_enabled: true }]);
+  });
 });

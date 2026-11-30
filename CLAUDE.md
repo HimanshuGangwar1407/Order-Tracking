@@ -165,6 +165,11 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
       **Delhivery adapter** live (docs/couriers/delhivery/README.md): tracking reads the documented
       `Shipment.Status`; the scan-history layout isn't documented, so check the raw payload of the
       first real shipment and add scans then. Create/cancel/label/POD not wired up yet.
+      **Shipway adapter** (aggregator; docs/couriers/shipway/README.md, from apidocs.shipway.com):
+      Basic-auth token in `SHIPWAY_API_TOKEN`, tracking with scan history, all documented status
+      codes mapped, webhook verified by `?token=<SHIPWAY_WEBHOOK_SECRET>` in the callback URL
+      (Shipway documents no signing). Courier row: migration `20261130000003`. Booking/cancel
+      documented but not wired up (Phase 3).
       To do: Delhivery scan history + push webhooks (via Delhivery's integration team), Ekart webhook
       verification (spec doesn't say how the HMAC is sent; learn it from stored requests),
       `jobs` table for webhook retries, Integration Health page.

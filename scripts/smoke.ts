@@ -6,8 +6,8 @@
  * Creates its own temporary users (one per role), a temporary simulated courier and one shipment
  * on it, checks RLS, tracking refresh, the cron and webhook routes and real pages, then deletes
  * everything it created, even when a check fails. Real couriers are only called read-only:
- * Ekart and Delhivery "test connection", plus tracking for EKART_SMOKE_TRACKING_ID /
- * DELHIVERY_SMOKE_AWB when you set them. Real courier rows are never touched.
+ * Ekart, Delhivery and Shipway "test connection", plus tracking for EKART_SMOKE_TRACKING_ID /
+ * DELHIVERY_SMOKE_AWB / SHIPWAY_SMOKE_AWB when you set them. Real courier rows are never touched.
  */
 import { randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
@@ -17,6 +17,7 @@ import { createConfiguredAdapter } from "../src/lib/couriers/registry";
 import { mapRawStatus } from "../src/lib/couriers/mapping";
 import { ekartStatusMap } from "../src/lib/couriers/ekart/status-map";
 import { delhiveryStatusMap } from "../src/lib/couriers/delhivery/status-map";
+import { shipwayStatusMap } from "../src/lib/couriers/shipway/status-map";
 import { refreshShipmentTracking } from "../src/server/tracking/ingest";
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -176,6 +177,23 @@ async function main() {
     ok(false, `Ekart: ${e instanceof Error ? e.message : e}`);
   }
 
+  console.log("\nShipway (live, read-only)");
+  try {
+    const shipway = createConfiguredAdapter("shipway", {});
+    const test = await shipway.testConnection();
+    ok(test.ok, `Shipway test connection: ${test.message}`);
+    const awb = process.env.SHIPWAY_SMOKE_AWB?.trim();
+    if (awb) {
+      const result = await shipway.getTracking({ awb });
+      const status = result.events.find((e) => e.rawCode);
+      ok(result.events.length > 0, `Shipway tracking ${awb}: ${result.events.length} events, status "${status?.rawCode}" → ${status ? mapRawStatus(shipwayStatusMap, status) ?? "UNMAPPED" : "-"}`);
+    } else {
+      console.log("  (set SHIPWAY_SMOKE_AWB to also track a real Shipway shipment)");
+    }
+  } catch (e) {
+    ok(false, `Shipway: ${e instanceof Error ? e.message : e}`);
+  }
+
   console.log(`\nRoutes at ${BASE}`);
   const cronNoSecret = await fetch(`${BASE}/api/cron/poll-tracking`, { method: "POST" });
   ok(cronNoSecret.status === 401, `cron without secret → ${cronNoSecret.status}`);
@@ -197,6 +215,26 @@ async function main() {
     storedHook && storedHook.signature_valid === false && storedHook.updates_applied === 0 && storedHook.processed_at,
     "unverified webhook stored for inspection, 0 updates applied",
   );
+  // Shipway: verified by the token in the callback URL. Runs after the Ekart check above (which
+  // expects exactly one smoke-<run> row); the AWB matches no shipment, so nothing is applied.
+  const { data: swRow } = await admin.from("couriers").select("adapter_key").eq("code", "shipway").maybeSingle();
+  if (swRow) {
+    const swBody = JSON.stringify({ awbno: `smoke-${RUN}`, current_status: "INT", status_time: "2026-01-01 10:00:00" });
+    const swBad = await fetch(`${BASE}/api/webhooks/shipway?token=wrong-${RUN}`, { method: "POST", headers: { "content-type": "application/json" }, body: swBody });
+    ok(swBad.status === 401, `Shipway webhook with a wrong token rejected → ${swBad.status}`);
+    const secret = process.env.SHIPWAY_WEBHOOK_SECRET;
+    if (secret) {
+      const swGood = await fetch(`${BASE}/api/webhooks/shipway?token=${encodeURIComponent(secret)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ awbno: `smoke-${RUN}-ok`, current_status: "INT", status_time: "2026-01-01 10:00:00" }),
+      });
+      const body = (await swGood.json().catch(() => ({}))) as { applied?: number };
+      ok(swGood.status === 200 && body.applied === 0, `Shipway webhook with the right token accepted → ${swGood.status} (applied ${body.applied})`);
+    }
+  } else {
+    console.log("  (no Shipway courier row yet: apply migration 20261130000003 to check its webhook)");
+  }
   const unknown = await fetch(`${BASE}/api/webhooks/nope`, { method: "POST", body: "{}" });
   ok(unknown.status === 404, `webhook for unknown courier → ${unknown.status}`);
 

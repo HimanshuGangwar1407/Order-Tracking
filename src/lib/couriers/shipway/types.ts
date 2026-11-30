@@ -1,0 +1,88 @@
+import { z } from "zod";
+
+/**
+ * Shipway payload schemas, from the official API collection (docs/couriers/shipway/README.md).
+ * Only documented fields are named; objects are loose so everything else is kept in raw payloads.
+ */
+
+const awb = z.union([z.string(), z.number()]).transform(String);
+
+/** `tracking_details.shipment_track_activities[]` (shape of the docs' example responses). */
+export const trackActivitySchema = z.looseObject({
+  date: z.string().min(1),
+  activity: z.string().min(1),
+  location: z.string().nullish(),
+});
+
+/** `tracking_details.tracking_history[]` (shape given in the docs' field description). */
+export const trackHistorySchema = z.looseObject({
+  status: z.string().min(1),
+  timestamp: z.string().min(1),
+  location: z.string().nullish(),
+  remarks: z.string().nullish(),
+});
+
+export const shipmentDetailSchema = z.looseObject({
+  courier_id: z.union([z.string(), z.number()]).nullish(),
+  courier_name: z.string().nullish(),
+  order_id: z.union([z.string(), z.number()]).nullish(),
+  pickup_date: z.string().nullish(),
+  delivered_date: z.string().nullish(),
+  current_status: z.string().nullish(),
+  delivered_to: z.string().nullish(),
+  destination: z.string().nullish(),
+  origin: z.string().nullish(),
+});
+
+export const trackingDetailsSchema = z.looseObject({
+  shipment_status: z.string().min(1),
+  reason_code: z.string().nullish(),
+  description: z.string().nullish(),
+  shipment_details: z.array(shipmentDetailSchema).nullish(),
+  track_url: z.string().nullish(),
+  shipment_track_activities: z.array(trackActivitySchema).nullish(),
+  tracking_history: z.array(trackHistorySchema).nullish(),
+});
+
+/** One element of the `GET /api/tracking` response array: details, or `error` ("AWB not found"). */
+export const trackItemSchema = z.looseObject({
+  awb,
+  error: z.string().nullish(),
+  tracking_details: trackingDetailsSchema.nullish(),
+});
+export type ShipwayTrackItem = z.infer<typeof trackItemSchema>;
+
+export const trackResponseSchema = z.array(trackItemSchema);
+
+/** `api_input.scans` entries in the webhook ("Callback Response format"). */
+export const webhookScanSchema = z.looseObject({
+  time: z.string().min(1),
+  status: z.string().min(1),
+  location: z.string().nullish(),
+});
+
+/** Webhook payload ("Callback Response format (Webhooks)"). */
+export const webhookSchema = z.looseObject({
+  awbno: awb,
+  current_status: z.string().min(1),
+  status_time: z.string().nullish(),
+  scans_current_status: z.string().nullish(),
+  scans_current_status_time: z.string().nullish(),
+  expected_delivery_date: z.string().nullish(),
+  order_id: z.union([z.string(), z.number()]).nullish(),
+  api_input: z
+    .looseObject({
+      current_status_desc: z.string().nullish(),
+      // Documented as an object keyed "0", "1", … (newest first); arrays are accepted too.
+      scans: z.union([z.array(webhookScanSchema), z.record(z.string(), webhookScanSchema)]).nullish(),
+    })
+    .nullish(),
+});
+export type ShipwayWebhook = z.infer<typeof webhookSchema>;
+
+/** `GET /api/pincodeserviceable` (used by Test connection). `message` is a list or a sentence. */
+export const pincodeResponseSchema = z.looseObject({
+  success: z.union([z.number(), z.boolean(), z.string()]),
+  error: z.string().nullish(),
+  message: z.unknown(),
+});

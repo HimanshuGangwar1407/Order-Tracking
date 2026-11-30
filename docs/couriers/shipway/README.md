@@ -1,0 +1,84 @@
+# Shipway integration notes
+
+Shipway is a shipping **aggregator**: one account books and tracks parcels on many carriers
+(Delhivery, Ekart, Xpressbees, Shadowfax, …). In this app, Shipway is one courier
+(`adapter_key = 'shipway'`). Shipments booked through Shipway are tracked through Shipway,
+whichever carrier physically carries them. The carrier's name is shown in the status event
+description ("via Shipway Delhivery (0.5kg)").
+
+**Source:** the official API docs, a published Postman collection:
+https://apidocs.shipway.com (collection `TW74hQ7r`, owner 14217096). Everything below comes from
+it, apart from the points marked *verified live*.
+
+## Credentials
+
+| Variable | Value |
+|---|---|
+| `SHIPWAY_API_TOKEN` | `base64("<Shipway email>:<License Key>")`, sent as `Authorization: Basic <token>`. The License Key is under Shipway → Profile → Manage profile. Generating a new key invalidates the old one. |
+| `SHIPWAY_BASE_URL` | `https://app.shipway.com` (all endpoints are under `/api/…`) |
+| `SHIPWAY_WEBHOOK_SECRET` | Optional. A random secret of our own, used in the callback URL (see Webhooks) |
+
+*Verified live (2026-11-30):*
+- A valid token returns 200.
+- Wrong credentials return `401 {"message":"Unauthorized","status":401}`.
+
+## Endpoints used
+
+| Use | Endpoint |
+|---|---|
+| Tracking (polling) | `GET /api/tracking?awb_numbers=<awb>&tracking_history=1` (up to 100 comma-separated AWBs; we send one) |
+| Test connection | `GET /api/pincodeserviceable?pincode=110001` (read-only). `message` is either a list of carriers or the sentence "No Carrier found for pincode serviceability" |
+
+### Tracking response
+
+The response is an array with one entry per AWB:
+- `{awb, tracking_details: {shipment_status, reason_code?, description?, shipment_details[], track_url, shipment_track_activities[]}}`
+- or, for an unknown AWB, `{awb, error: "AWB not found"}` with HTTP 200 (*verified live*). This is reported as a non-retryable not-found error.
+- `awb` can be a number or a string.
+
+**History:** the docs' examples use `shipment_track_activities[] {date, activity, location}`, while the field description says `tracking_history[] {status, location, timestamp, remarks}`. Both layouts are accepted.
+
+The history lines are the carriers' free text and carry no code. They go on the timeline but are **unmapped**, so only the coded `shipment_status` changes a shipment's status.
+
+**The status event:**
+- It carries `rawCode = shipment_status` and is dated by the newest scan.
+- If there is no scan history, it is dated by `delivered_date` (when the status is DEL) or `pickup_date`.
+- If Shipway gives no date at all, the event is left out rather than dated "now", so repeated polls stay deduplicated.
+
+**Times** have no timezone ("2025-11-13 07:48:01") and are read as IST.
+
+## Status codes
+
+- **Source:** the `getorders` "Shipment Status Description" table, plus `PKF` and `OFD`, which appear only in the Tracking API description.
+- **Mapping:** see `src/lib/couriers/shipway/status-map.ts`.
+- **Codes that don't change a shipment's status:** `NFI` (Status Pending), `NFIDS` and `ROTH` (Others) say nothing about where the parcel is. They are stored and flagged, but never move the shipment's status.
+- **Exception reasons:** the NDR/NPR codes (`SHNDR*`, `SHPFR*`, `RTONDR*`, `SHRNPR*`, `QCRNPR*`, `RVPNDR*`) are exception *reasons*, not statuses. When the Tracking API returns `reason_code`/`description`, they go in the event description.
+
+## Webhooks
+
+**Callback format:** "Callback Response format (Webhooks)". It is a single JSON object containing:
+- `awbno`
+- `current_status`, a code such as `DEL`
+- `status_time`
+- `scans_current_status`
+- `api_input.scans`, an object keyed "0", "1", … with `{location, time, status}`
+
+**Registering the URL:** done in the Shipway panel, under Track → Tracking Webhooks → Add the URL.
+
+**Verification:** Shipway documents **no signature or secret header**. The callback URL is ours, so the secret goes in it:
+
+```
+https://ordertracking-phi.vercel.app/api/webhooks/shipway?token=<SHIPWAY_WEBHOOK_SECRET>
+```
+
+**How requests are handled:**
+- Requests without the right token get a 401.
+- All requests are stored in `webhook_events`; the URL and its token are not stored.
+
+**Caveat:** the token travels in the URL, so it can show up in hosting request logs. If it leaks, change `SHIPWAY_WEBHOOK_SECRET` in `.env.local` and Vercel, then update the URL in Shipway.
+
+## Not wired up yet
+
+- **Booking and cancelling:** order push (`POST /api/v2orders`, with label generation), cancel (`POST /api/Cancel/`), manifest and pickup are documented. They come with the create-shipment UI (Phase 3).
+- **Other APIs:** NDR actions, returns, warehouses and rates are documented but not used yet.
+- **Rate limit:** none is documented, so polling uses concurrency 2.

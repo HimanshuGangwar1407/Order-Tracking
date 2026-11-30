@@ -3,6 +3,7 @@ import { z } from "zod";
 import { courierFetch, readJson } from "../http";
 import type { AdapterConfig, CarrierAdapter, CourierTrackingEvent, TrackingRequest, TrackingResult, WebhookRequest, WebhookTrackingUpdate } from "../types";
 import { CourierError, CourierNotConfigured, defineCourier, NotImplementedByAdapter } from "../types";
+import { parseIndiaTime } from "../time";
 import { delhiveryStatusMap } from "./status-map";
 import { errorBodySchema, pincodeResponseSchema, shipmentSchema, type DelhiveryShipment } from "./types";
 
@@ -163,9 +164,4 @@ export function shipmentToEvent(shipment: DelhiveryShipment): CourierTrackingEve
 }
 
 /** Delhivery timestamps carry no timezone (docs sample "2019-01-09T17:10:42.767"): read as IST. */
-export function parseIndiaTime(value: string): string {
-  const iso = value.trim().replace(" ", "T");
-  const withZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : `${iso}+05:30`;
-  const ms = Date.parse(withZone);
-  return Number.isNaN(ms) ? value : new Date(ms).toISOString();
-}
+export { parseIndiaTime };

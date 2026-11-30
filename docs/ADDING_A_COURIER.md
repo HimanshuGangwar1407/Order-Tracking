@@ -54,6 +54,13 @@ Rules:
 - Set `polling.concurrency` from the documented rate limit; use 1–2 when none is documented.
 - `verifyWebhook()` must check the courier's documented signature/secret. If the docs don't say
   exactly how, return `false` (requests are still stored in `webhook_events` for inspection).
+  If the courier documents **no** signing at all but lets you enter the callback URL yourself,
+  put the secret in that URL (`/api/webhooks/<code>?token=<WEBHOOK_SECRET>`) and compare
+  `request.url`'s `token` in constant time (see `shipway/adapter.ts`). The URL isn't stored.
+- Local times without a timezone (common with Indian couriers): use `parseIndiaTime` from
+  `src/lib/couriers/time.ts` (reads them as IST, returns ISO UTC).
+- Events must be **stable across polls** (same time, code, text and location for the same scan),
+  because events are deduplicated on those fields. Never date an event with "now".
 
 ### Login-based auth (token that expires)
 If the courier exchanges credentials for a temporary token (Ekart does), put that in `auth.ts`:

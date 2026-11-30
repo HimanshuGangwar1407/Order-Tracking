@@ -147,6 +147,11 @@ export interface RateQuote {
 export interface WebhookRequest {
   headers: Headers;
   rawBody: string;
+  /**
+   * Full request URL, for couriers that can't sign requests and are instead given a secret
+   * token in the callback URL (e.g. Shipway: `/api/webhooks/shipway?token=<secret>`).
+   */
+  url?: string;
 }
 
 export interface WebhookTrackingUpdate {

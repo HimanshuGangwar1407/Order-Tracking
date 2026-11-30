@@ -19,6 +19,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/webhook
   const rawBody = await request.text();
   if (Buffer.byteLength(rawBody) > MAX_BODY_BYTES) return Response.json({ error: "payload too large" }, { status: 413 });
 
-  const result = await receiveWebhook(supabaseAdmin(), courier, { headers: request.headers, rawBody });
+  // The URL is passed for couriers verified by a token in the callback URL; it is never stored.
+  const result = await receiveWebhook(supabaseAdmin(), courier, { headers: request.headers, rawBody, url: request.url });
   return Response.json(result.body, { status: result.status });
 }

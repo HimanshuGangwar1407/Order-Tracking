@@ -25,7 +25,7 @@ const DROP_HEADERS = new Set(["cookie", "authorization", "x-cron-secret", "proxy
 export async function receiveWebhook(
   db: AdminClient,
   courierCode: string,
-  request: { headers: Headers; rawBody: string },
+  request: { headers: Headers; rawBody: string; url?: string },
 ): Promise<WebhookResult> {
   const { data: courier, error: courierError } = await db
     .from("couriers")
