@@ -29,6 +29,21 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FINAL = new Set(["DELIVERED", "RTO_DELIVERED", "CANCELLED", "LOST"]);
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
 
+/** "On time" / "2 days late" / "3 days overdue" against the expected delivery date. */
+function compareWithEdd(eddDate: string | null, deliveredAt: string | null, status: string, now = Date.now()) {
+  if (!eddDate) return null;
+  const edd = Date.parse(`${eddDate}T23:59:59+05:30`);
+  if (deliveredAt) {
+    const diff = Math.ceil((Date.parse(deliveredAt) - edd) / 86_400_000);
+    return diff <= 0 ? { text: "On time", tone: "text-green-700" } : { text: `${diff} day${diff === 1 ? "" : "s"} late`, tone: "text-amber-700" };
+  }
+  if (!FINAL.has(status) && now > edd) {
+    const diff = Math.ceil((now - edd) / 86_400_000);
+    return { text: `${diff} day${diff === 1 ? "" : "s"} overdue`, tone: "text-red-700" };
+  }
+  return null;
+}
+
 export default async function ShipmentDetailPage({ params, searchParams }: PageProps<"/shipments/[id]">) {
   const { id } = await params;
   const { notice } = await searchParams;
@@ -63,19 +78,7 @@ export default async function ShipmentDetailPage({ params, searchParams }: PageP
   const transitDays = daysInTransit(s.dispatched_at, s.delivered_at);
   const unmapped = s.events.filter((e) => !e.status).length;
   const dimensions = s.length_cm && s.width_cm && s.height_cm ? `${s.length_cm} × ${s.width_cm} × ${s.height_cm} cm` : null;
-  const eddVsActual = (() => {
-    if (!s.edd) return null;
-    const edd = Date.parse(`${s.edd}T23:59:59+05:30`);
-    if (s.delivered_at) {
-      const diff = Math.ceil((Date.parse(s.delivered_at) - edd) / 86_400_000);
-      return diff <= 0 ? { text: "On time", tone: "text-green-700" } : { text: `${diff} day${diff === 1 ? "" : "s"} late`, tone: "text-amber-700" };
-    }
-    if (!FINAL.has(s.current_status) && Date.now() > edd) {
-      const diff = Math.ceil((Date.now() - edd) / 86_400_000);
-      return { text: `${diff} day${diff === 1 ? "" : "s"} overdue`, tone: "text-red-700" };
-    }
-    return null;
-  })();
+  const eddVsActual = compareWithEdd(s.edd, s.delivered_at, s.current_status);
 
   // Map: scans (oldest → newest) with coordinates or a known city in the location text.
   const scanPoints: MapPoint[] = [];

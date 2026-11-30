@@ -80,7 +80,7 @@ async function main() {
   // Git Bash on Windows rewrites "/path" arguments to "C:/Program Files/Git/path": undo that.
   const extra = process.argv
     .slice(2)
-    .map((a) => a.replace(/^[A-Za-z]:/Program Files/Git(?=/)/, ""))
+    .map((a) => a.replace(/^[A-Za-z]:\/Program Files\/Git(?=\/)/, ""))
     .filter((a) => a.startsWith("/"));
   const adminCookie = await cookieFor(await createUser("admin"));
   const mgmtCookie = await cookieFor(await createUser("management"));
