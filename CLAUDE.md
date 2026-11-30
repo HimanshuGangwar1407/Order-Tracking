@@ -201,7 +201,7 @@ To-do (tick each module once it is committed):
 - [x] **M8 Product trace:** search and export
 - [x] **M9 Couriers:** page additions and courier performance
 - [x] **M10 Reports:** reports, exports and schedules
-- [ ] **M11 Notifications:**
+- [x] **M11 Notifications:**
   - templates, rules and outbox
   - email through Resend
   - SMS and WhatsApp interfaces

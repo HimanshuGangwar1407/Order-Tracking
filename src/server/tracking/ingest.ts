@@ -3,6 +3,7 @@ import type { Database, Tables } from "@/lib/supabase/database.types";
 import { createConfiguredAdapter, getMapping } from "@/lib/couriers/registry";
 import { CourierError, CourierNotConfigured, type NormalizedStatus, type TrackingResult } from "@/lib/couriers/types";
 import { normalizeEvents, type EventSource } from "./normalize";
+import { eventsForChange, queueNotifications } from "@/server/notify/queue";
 import { deriveShipmentState, nextPollAt, pollRetryAt, type ShipmentState } from "./state";
 
 /**
@@ -17,7 +18,7 @@ type ShipmentForIngest = Pick<
   Tables<"shipments">,
   "id" | "current_status" | "current_status_at" | "edd" | "awb" | "dispatched_at" | "ship_to_city" | "ship_to_country"
 > &
-  Partial<Pick<Tables<"shipments">, "ship_to_name">>;
+  Partial<Pick<Tables<"shipments">, "ship_to_name" | "is_delayed" | "attempt_count">>;
 
 /** Polling interval from Settings, cached for 5 minutes per server instance. */
 let intervalCache: { minutes: number; until: number } | null = null;
@@ -97,6 +98,19 @@ export async function ingestTrackingResult(
     .eq("id", shipment.id);
   if (updateError) throw new Error(`Updating shipment failed: ${updateError.message}`);
 
+  // Customer / team notifications for status changes (queued here, sent by the cron).
+  const events = eventsForChange(
+    { status: shipment.current_status, delayed: shipment.is_delayed ?? false, attempts: shipment.attempt_count ?? 0 },
+    { status: state.current_status, delayed: state.is_delayed, attempts: state.attempt_count },
+  );
+  if (events.length) {
+    try {
+      await queueNotifications(db, shipment.id, events);
+    } catch (e) {
+      console.error("[notify] queueing failed:", e instanceof Error ? e.message : e);
+    }
+  }
+
   return {
     received: result.events.length,
     inserted,
@@ -115,7 +129,7 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
   const { data: shipment, error } = await db
     .from("shipments")
     .select(
-      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_name, ship_to_city, ship_to_country, poll_error_count, is_demo, courier:couriers(id, code, adapter_key, is_enabled, settings)",
+      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_name, ship_to_city, ship_to_country, poll_error_count, is_demo, is_delayed, attempt_count, courier:couriers(id, code, adapter_key, is_enabled, settings)",
     )
     .eq("id", shipmentId)
     .single();

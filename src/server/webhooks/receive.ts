@@ -105,7 +105,7 @@ export async function receiveWebhook(
     for (const update of updates) {
       const { data: shipment } = await db
         .from("shipments")
-        .select("id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_city, ship_to_country")
+        .select("id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_city, ship_to_country, is_delayed, attempt_count")
         .eq("courier_id", courier.id)
         .eq("awb", update.awb)
         .eq("is_demo", false)
