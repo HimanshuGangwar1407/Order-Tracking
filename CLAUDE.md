@@ -46,9 +46,15 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
   admin; couriers are Delhivery (still `adapter_key = 'mock'`) and Ekart (real adapter, added by
   migration `20261130000001`). **Do not run `npm run db:seed` against it** (it would re-create
   the sample data). `npm run smoke` creates and deletes its own temporary users/shipment.
-- **pg_cron polling** (`poll-tracking`, every 15 min) only fires once Vault holds `app_url` and
-  `cron_secret` (= `CRON_SECRET`). Set them only after the cron route is deployed to that URL:
-  `select vault.create_secret('<url>', 'app_url'); select vault.create_secret('<secret>', 'cron_secret');`
+- **pg_cron polling is LIVE** since 2026-11-30: job `poll-tracking` (every 15 min) calls
+  `invoke_cron_route`, which POSTs to Vault `app_url` (= https://ordertracking-phi.vercel.app)
+  with Vault `cron_secret` (= `CRON_SECRET`). Responses: `net._http_response`. If `CRON_SECRET`
+  changes, update Vault too: `select vault.update_secret((select id from vault.secrets where
+  name = 'cron_secret'), '<new>');`
+- **Ekart webhook registered** via Ekart's API (id `mx2xxtgx`, topic `track_updated`) →
+  https://ordertracking-phi.vercel.app/api/webhooks/ekart, secret = `EKART_WEBHOOK_SECRET`.
+  Requests are stored in `webhook_events` and answered 202 but NOT applied until verification is
+  implemented: inspect stored `headers`/`raw_body` to find how Ekart sends the HMAC.
 - The CLI is authenticated via `npx supabase login` on this machine and the folder is linked.
 - The CLI asks for consent before changing this project; agents must pass `--yes` only after
   the user has approved the change, and use `--read-only` for inspection queries.
@@ -64,6 +70,8 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
 - Supabase env vars come from the Vercel Supabase integration (resource `supabase-order-tracking`).
   `CREDENTIALS_ENCRYPTION_KEY` and `CRON_SECRET` were added manually and must equal `.env.local`
   (dev and prod share one database). Vercel CLI is logged in on this machine; folder is linked.
+  Courier variables (`EKART_*`, `DELHIVERY_API_TOKEN`, `DELHIVERY_BASE_URL`) were copied from
+  `.env.local` to Production + Preview as *sensitive* on 2026-11-30; change both places together.
 - `npm run smoke` with `BASE_URL=https://ordertracking-phi.vercel.app` checks the live site.
 
 ## Environments
@@ -153,9 +161,10 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
       create, cancel, label; token login with caching), `webhook_events` + `/api/webhooks/[courier]`
       (store → verify → apply), `/api/cron/poll-tracking` + pg_cron/pg_net/Vault migration,
       batched polling with per-courier concurrency and error backoff, docs/ADDING_A_COURIER.md.
+      Live on production (main) since 2026-11-30, polling and Ekart webhook registration active.
       To do: Delhivery adapter (needs a real AWB to confirm the response format), Ekart webhook
-      verification (spec doesn't say how the HMAC is sent), `jobs` table for webhook retries,
-      Integration Health page, Vault secrets once the cron route is on production.
+      verification (spec doesn't say how the HMAC is sent; learn it from stored requests),
+      `jobs` table for webhook retries, Integration Health page.
 - [ ] **Phase 3: Shipment operations.** Create/edit form, CSV/Excel bulk import with preview, REST API
       `/api/v1` with API keys + OpenAPI/Swagger at `/api/docs`, global search + filters, map
       view, labels + POD files in Supabase Storage, Realtime live updates.
