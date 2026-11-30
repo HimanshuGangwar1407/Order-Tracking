@@ -1,11 +1,11 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { courierFetch, readJson } from "../http";
-import type { AdapterConfig, CarrierAdapter, CourierTrackingEvent, TrackingRequest, TrackingResult, WebhookRequest, WebhookTrackingUpdate } from "../types";
+import type { AdapterConfig, CarrierAdapter, CreateShipmentInput, CreateShipmentResult, CourierTrackingEvent, TrackingRequest, TrackingResult, WebhookRequest, WebhookTrackingUpdate } from "../types";
 import { CourierError, CourierNotConfigured, defineCourier, NotImplementedByAdapter } from "../types";
 import { parseIndiaTime } from "../time";
 import { delhiveryStatusMap } from "./status-map";
-import { errorBodySchema, pincodeResponseSchema, shipmentSchema, type DelhiveryShipment } from "./types";
+import { cancelResponseSchema, createResponseSchema, errorBodySchema, pincodeResponseSchema, shipmentSchema, type DelhiveryShipment } from "./types";
 
 /**
  * Delhivery (Express API). Sources: docs/couriers/delhivery/README.md.
@@ -42,9 +42,10 @@ export function createDelhiveryAdapter(config: AdapterConfig, options: Delhivery
     code: "delhivery",
     displayName: "Delhivery",
     capabilities: {
-      // TODO(courier-docs): order creation, cancel, label and POD APIs aren't wired up yet.
-      createShipment: false,
-      cancel: false,
+      createShipment: true,
+      cancel: true,
+      // The packing-slip API returns data to design your own slip, not a printable label:
+      // the app's own label (with the AWB barcode) is used.
       label: false,
       pod: false,
       rates: false,
@@ -77,11 +78,45 @@ export function createDelhiveryAdapter(config: AdapterConfig, options: Delhivery
       return { awb: request.awb, events: [shipmentToEvent(shipment)], edd: null, raw: body };
     },
 
-    async createShipment(): Promise<never> {
-      throw new NotImplementedByAdapter("delhivery", "create shipment");
+    /**
+     * POST /api/cmu/create.json with the documented body `format=json&data=<JSON>`.
+     * couriers.settings.create_defaults must hold `pickup_location` (the warehouse name exactly
+     * as registered with Delhivery) and may hold seller/GST/return fields from the docs.
+     */
+    async createShipment(input: CreateShipmentInput): Promise<CreateShipmentResult> {
+      const defaults = (config.settings.create_defaults ?? {}) as Record<string, unknown>;
+      const payload = buildDelhiveryCreatePayload(input, defaults);
+      const response = await courierFetch({
+        courier: "delhivery",
+        method: "POST",
+        url: `${baseUrl}/api/cmu/create.json`,
+        headers: { ...authHeader, "Content-Type": "application/json" },
+        body: `format=json&data=${JSON.stringify(payload)}`,
+        retries: 0, // never retry a booking: it could create a duplicate
+        fetch: options.fetch,
+      });
+      const body = await readJson(response, createResponseSchema, "delhivery", describeDelhiveryError);
+      const pkg = body.packages[0];
+      if (body.success === false || body.error === true || !pkg?.waybill) {
+        const remarks = Array.isArray(pkg?.remarks) ? pkg.remarks.join("; ") : pkg?.remarks;
+        throw new CourierError(`Delhivery create order failed: ${remarks || body.rmk || "no waybill returned"}`, "delhivery", { retryable: false });
+      }
+      return { awb: pkg.waybill, edd: null, raw: body };
     },
-    async cancelShipment(): Promise<void> {
-      throw new NotImplementedByAdapter("delhivery", "cancel");
+
+    /** POST /api/p/edit {"waybill", "cancellation": "true"} (allowed before delivery; docs). */
+    async cancelShipment(awb: string): Promise<void> {
+      const response = await courierFetch({
+        courier: "delhivery",
+        method: "POST",
+        url: `${baseUrl}/api/p/edit`,
+        headers: authHeader,
+        body: { waybill: awb, cancellation: "true" },
+        retries: 0,
+        fetch: options.fetch,
+      });
+      const body = await readJson(response, cancelResponseSchema, "delhivery", describeDelhiveryError);
+      if (!body.status) throw new CourierError(`Delhivery cancel failed: ${body.remark ?? "not cancelled"}`, "delhivery", { retryable: false });
     },
     async getProofOfDelivery(): Promise<null> {
       throw new NotImplementedByAdapter("delhivery", "proof of delivery");
@@ -124,6 +159,48 @@ export function createDelhiveryAdapter(config: AdapterConfig, options: Delhivery
       }
     },
   };
+}
+
+/** Shared create-shipment input → Delhivery's documented shipment keys (defaults merged in). */
+export function buildDelhiveryCreatePayload(input: CreateShipmentInput, defaults: Record<string, unknown>) {
+  const { pickup_location, ...shipmentDefaults } = defaults;
+  if (!pickup_location || typeof pickup_location !== "string") {
+    throw new CourierError(
+      'Delhivery create order: set "pickup_location" (your warehouse name exactly as registered with Delhivery) in the Delhivery booking settings on the Couriers page',
+      "delhivery",
+      { retryable: false },
+    );
+  }
+  const qty = input.items.reduce((n, i) => n + i.qty, 0);
+  const shipment: Record<string, unknown> = {
+    ...shipmentDefaults,
+    name: input.shipTo.name,
+    add: [input.shipTo.address1, input.shipTo.address2].filter(Boolean).join(", "),
+    pin: input.shipTo.postalCode,
+    city: input.shipTo.city,
+    state: input.shipTo.state ?? undefined,
+    country: input.shipTo.country === "IN" ? "India" : input.shipTo.country,
+    phone: input.shipTo.phone ?? "",
+    order: input.orderNo,
+    payment_mode: input.paymentType === "COD" ? "COD" : "Prepaid",
+    cod_amount: input.paymentType === "COD" ? (input.codAmount ?? 0) : 0,
+    total_amount: input.declaredValue,
+    products_desc: input.items.map((i) => (i.qty > 1 ? `${i.name} x${i.qty}` : i.name)).join(", "),
+    quantity: String(qty || 1),
+    weight: String(Math.max(1, Math.round(input.parcel.weightKg * 1000))), // grams
+    shipment_length: input.parcel.lengthCm ?? undefined,
+    shipment_width: input.parcel.widthCm ?? undefined,
+    shipment_height: input.parcel.heightCm ?? undefined,
+    seller_inv: input.invoiceNo ?? undefined,
+    order_date: new Date().toISOString().slice(0, 19).replace("T", " "),
+    ...(input.courierOptions ?? {}),
+  };
+  // The docs: the special characters & # % ; and backslash aren't accepted in the payload.
+  for (const [k, v] of Object.entries(shipment)) {
+    if (v === undefined) delete shipment[k];
+    else if (typeof v === "string") shipment[k] = v.replace(/[&#%;\\]/g, " ");
+  }
+  return { shipments: [shipment], pickup_location: { name: pickup_location } };
 }
 
 function describeDelhiveryError(body: unknown): string | null {

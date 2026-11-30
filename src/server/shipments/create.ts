@@ -230,7 +230,20 @@ export async function bookShipment(system: Db, shipmentId: string, input?: Shipm
 
     let labelStored = false;
     let warning: string | null = null;
-    if (adapter.capabilities.label) {
+    if (result.labelUrl && /^https:\/\//.test(result.labelUrl)) {
+      try {
+        const res = await fetch(result.labelUrl, { signal: AbortSignal.timeout(20_000) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const contentType = res.headers.get("content-type")?.split(";")[0] || "application/pdf";
+        const path = `${shipmentId}/${result.awb}.${contentType.includes("pdf") ? "pdf" : "png"}`;
+        const { error } = await system.storage.from("labels").upload(path, new Uint8Array(await res.arrayBuffer()), { contentType, upsert: true });
+        if (error) throw new Error(error.message);
+        await system.from("shipments").update({ label_path: path }).eq("id", shipmentId);
+        labelStored = true;
+      } catch (e) {
+        warning = `Booked (AWB ${result.awb}), but the courier's label couldn't be downloaded: ${e instanceof Error ? e.message : String(e)}. The app's own label is available.`;
+      }
+    } else if (adapter.capabilities.label) {
       try {
         const label = await adapter.getLabel(result.awb);
         const path = `${shipmentId}/${result.awb}.${label.contentType.includes("pdf") ? "pdf" : "png"}`;

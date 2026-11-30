@@ -1,10 +1,10 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { courierFetch, readJson } from "../http";
 import { parseIndiaTime } from "../time";
-import type { AdapterConfig, CarrierAdapter, CourierTrackingEvent, TrackingRequest, TrackingResult, WebhookRequest, WebhookTrackingUpdate } from "../types";
+import type { AdapterConfig, CarrierAdapter, CreateShipmentInput, CreateShipmentResult, CourierTrackingEvent, TrackingRequest, TrackingResult, WebhookRequest, WebhookTrackingUpdate } from "../types";
 import { CourierError, CourierNotConfigured, defineCourier, NotImplementedByAdapter } from "../types";
 import { SHIPWAY_STATUS_LABELS, shipwayStatusMap } from "./status-map";
-import { pincodeResponseSchema, trackResponseSchema, webhookSchema, type ShipwayTrackItem, type ShipwayWebhook } from "./types";
+import { cancelResponseSchema, pincodeResponseSchema, pushOrderResponseSchema, trackResponseSchema, webhookSchema, type ShipwayTrackItem, type ShipwayWebhook } from "./types";
 
 /**
  * Shipway (shipping aggregator). Sources: docs/couriers/shipway/README.md.
@@ -42,10 +42,10 @@ export function createShipwayAdapter(config: AdapterConfig, options: ShipwayAdap
     code: "shipway",
     displayName: "Shipway",
     capabilities: {
-      // TODO(courier-docs): order push (v2orders), cancel and label are documented but not wired
-      // up yet; they arrive with the create-shipment UI (Phase 3).
-      createShipment: false,
-      cancel: false,
+      createShipment: true,
+      cancel: true,
+      // The label comes back as shipping_url when booking (stored then); there is no documented
+      // "label by AWB" endpoint, so later downloads use the stored copy.
       label: false,
       pod: false,
       rates: false,
@@ -76,11 +76,44 @@ export function createShipwayAdapter(config: AdapterConfig, options: ShipwayAdap
       };
     },
 
-    async createShipment(): Promise<never> {
-      throw new NotImplementedByAdapter("shipway", "create shipment");
+    /**
+     * POST /api/v2orders ("Push order with label generation"). couriers.settings.create_defaults
+     * must hold `warehouse_id` and `return_warehouse_id` (Shipway → Warehouses, or GET
+     * /api/getwarehouses) and may hold `carrier_id` (else Shipway's recommended carrier).
+     */
+    async createShipment(input: CreateShipmentInput): Promise<CreateShipmentResult> {
+      const defaults = (config.settings.create_defaults ?? {}) as Record<string, unknown>;
+      const payload = buildShipwayOrderPayload(input, defaults);
+      const response = await courierFetch({
+        courier: "shipway",
+        method: "POST",
+        url: `${baseUrl}/api/v2orders`,
+        headers: authHeader,
+        body: payload,
+        retries: 0, // never retry a booking: it could create a duplicate
+        fetch: options.fetch,
+      });
+      const body = await readJson(response, pushOrderResponseSchema, "shipway", describeShipwayError);
+      const awb = body.awb_response?.AWB;
+      if (!body.success || !awb) {
+        throw new CourierError(`Shipway booking failed: ${body.awb_response?.message ?? body.message ?? "no AWB assigned"}`, "shipway", { retryable: false });
+      }
+      return { awb, edd: null, labelUrl: body.awb_response?.shipping_url ?? null, raw: body };
     },
-    async cancelShipment(): Promise<void> {
-      throw new NotImplementedByAdapter("shipway", "cancel");
+
+    /** POST /api/Cancel/ {"awb_number": [awb]} (docs: carrier-side for some carriers only). */
+    async cancelShipment(awb: string): Promise<void> {
+      const response = await courierFetch({
+        courier: "shipway",
+        method: "POST",
+        url: `${baseUrl}/api/Cancel/`,
+        headers: authHeader,
+        body: { awb_number: [awb] },
+        retries: 0,
+        fetch: options.fetch,
+      });
+      const body = await readJson(response, cancelResponseSchema, "shipway", describeShipwayError);
+      if (!body.success || body.error) throw new CourierError(`Shipway cancel failed: ${body.message ?? "not cancelled"}`, "shipway", { retryable: false });
     },
     async getProofOfDelivery(): Promise<null> {
       throw new NotImplementedByAdapter("shipway", "proof of delivery");
@@ -144,6 +177,50 @@ export function createShipwayAdapter(config: AdapterConfig, options: ShipwayAdap
       }
     },
   };
+}
+
+/** Shared create-shipment input → Shipway's documented v2orders fields (defaults merged in). */
+export function buildShipwayOrderPayload(input: CreateShipmentInput, defaults: Record<string, unknown>) {
+  if (!defaults.warehouse_id || !defaults.return_warehouse_id) {
+    throw new CourierError(
+      'Shipway booking: set "warehouse_id" and "return_warehouse_id" (from Shipway → Warehouses) in the Shipway booking settings on the Couriers page',
+      "shipway",
+      { retryable: false },
+    );
+  }
+  const [first, ...rest] = input.shipTo.name.trim().split(/\s+/);
+  const country = input.shipTo.country === "IN" ? "India" : input.shipTo.country;
+  const address = {
+    address: input.shipTo.address1,
+    address2: input.shipTo.address2 ?? "",
+    city: input.shipTo.city,
+    state: input.shipTo.state ?? "",
+    country,
+    firstname: first ?? "",
+    lastname: rest.join(" "),
+    phone: input.shipTo.phone ?? "",
+    zipcode: input.shipTo.postalCode,
+  };
+  const prefixed = (p: string) => Object.fromEntries(Object.entries(address).map(([k, v]) => [`${p}_${k}`, v]));
+  const payload: Record<string, unknown> = {
+    ...defaults,
+    order_id: input.orderNo,
+    products: input.items.map((i) => ({ product: i.name, product_code: i.sku, product_quantity: String(i.qty), price: "0", discount: "0" })),
+    payment_type: input.paymentType === "COD" ? "C" : "P",
+    order_total: String(input.paymentType === "COD" ? (input.codAmount ?? input.declaredValue) : input.declaredValue),
+    email: input.shipTo.email ?? undefined,
+    ...prefixed("billing"),
+    ...prefixed("shipping"),
+    order_weight: String(Math.max(1, Math.round(input.parcel.weightKg * 1000))), // grams
+    box_length: input.parcel.lengthCm ? String(Math.round(input.parcel.lengthCm)) : undefined,
+    box_breadth: input.parcel.widthCm ? String(Math.round(input.parcel.widthCm)) : undefined,
+    box_height: input.parcel.heightCm ? String(Math.round(input.parcel.heightCm)) : undefined,
+    order_date: new Date().toISOString().slice(0, 19).replace("T", " "),
+    invoice_number: input.invoiceNo ?? undefined,
+    ...(input.courierOptions ?? {}),
+  };
+  for (const [k, v] of Object.entries(payload)) if (v === undefined) delete payload[k];
+  return payload;
 }
 
 function describeShipwayError(body: unknown): string | null {

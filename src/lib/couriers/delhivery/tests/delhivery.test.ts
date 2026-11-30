@@ -146,9 +146,9 @@ describe("Delhivery test connection and webhooks", () => {
     expect(updates[0].events[0]).toMatchObject({ rawStatus: "Manifested", rawCode: "UD/Manifested" });
   });
 
-  it("doesn't offer operations that aren't wired up yet", async () => {
+  it("books and cancels, but has no label or POD API (the app label is used)", async () => {
     const adapter = createDelhiveryAdapter({ credentials: CREDS, settings: {} });
-    expect(adapter.capabilities).toMatchObject({ createShipment: false, cancel: false, label: false, pod: false });
+    expect(adapter.capabilities).toMatchObject({ createShipment: true, cancel: true, label: false, pod: false });
     await expect(adapter.getLabel("1")).rejects.toThrow(/not implemented/);
   });
 });

@@ -32,5 +32,34 @@ export const errorBodySchema = z.looseObject({
   rmk: z.string().nullish(),
 });
 
+/**
+ * Order creation (POST /api/cmu/create.json, docs: Package Order Creation/Manifestation API).
+ * The documented response sample is an error; `packages` is the documented list of created
+ * packages. TODO(courier-docs): the success package fields aren't documented; `waybill` (the
+ * request's tracking-id key) is read and the whole body is kept as raw.
+ */
+export const createResponseSchema = z.looseObject({
+  success: z.boolean().optional(),
+  error: z.boolean().optional(),
+  rmk: z.string().nullish(),
+  upload_wbn: z.string().nullish(),
+  packages: z
+    .array(
+      z.looseObject({
+        waybill: z.union([z.string(), z.number()]).transform(String).nullish(),
+        status: z.string().nullish(),
+        remarks: z.union([z.string(), z.array(z.string())]).nullish(),
+      }),
+    )
+    .default([]),
+});
+
+/** Cancel (POST /api/p/edit with cancellation "true"), documented 200 sample. */
+export const cancelResponseSchema = z.looseObject({
+  status: z.boolean(),
+  waybill: z.union([z.string(), z.number()]).transform(String).nullish(),
+  remark: z.string().nullish(),
+});
+
 /** Pincode serviceability (`/c/api/pin-codes/json/`), used by Test connection. */
 export const pincodeResponseSchema = z.looseObject({ delivery_codes: z.array(z.unknown()) });

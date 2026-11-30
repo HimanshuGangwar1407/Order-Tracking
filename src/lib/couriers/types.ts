@@ -80,6 +80,8 @@ export interface CreateShipmentResult {
   awb: string;
   /** Expected delivery date (YYYY-MM-DD) if the courier returns one. */
   edd?: string | null;
+  /** Label PDF URL returned at booking (e.g. Shipway's shipping_url); downloaded and stored. */
+  labelUrl?: string | null;
   raw: unknown;
 }
 

@@ -49,6 +49,19 @@ days. The client supplies the endpoint and the headers to send (e.g. an authoriz
 We ask for `Authorization: Bearer <DELHIVERY_WEBHOOK_SECRET>` on
 `https://<app>/api/webhooks/delhivery`.
 
-## Not used yet
-Order creation, cancel, label and POD APIs exist in the docs but aren't wired up (the app has
-no create-shipment UI yet); the adapter throws `NotImplementedByAdapter` for them.
+## Booking and cancellation (wired up; built from the docs, not yet run live)
+- **Create order:** `POST /api/cmu/create.json`, body `format=json&data=<JSON>` ("This line is a
+  must"), JSON `{"shipments": [...], "pickup_location": {"name": ...}}`
+  (`/reference/order-creation-api`). The pickup location must equal the warehouse name registered
+  with Delhivery (case-sensitive): set `pickup_location` in the Delhivery booking settings on the
+  Couriers page. Seller GST TIN, HSN, return address etc. can be added there too (doc key names).
+  The characters & # % ;  aren't accepted, so they are replaced with spaces.
+- **Response:** only an error sample is documented (`success: false, error: true, rmk, packages: []`).
+  The adapter reads `packages[0].waybill` and keeps the whole body as raw.
+  TODO(courier-docs): confirm the success shape on the first real booking.
+- **Cancel:** `POST /api/p/edit` `{"waybill": "...", "cancellation": "true"}`; allowed while
+  Manifested / In Transit / Pending / Open / Scheduled; response `{status, waybill, remark}`
+  (`/reference/cancel-order-api`).
+- **Label:** the packing-slip API (`GET /api/p/packing_slip?wbns=`) returns data for designing
+  your own slip, not a printable file, so the app generates the label (Code 128 AWB barcode).
+- **POD:** no POD download API is used; PODs are recorded in the app.
