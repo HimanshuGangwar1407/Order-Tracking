@@ -26,6 +26,9 @@ const ADMIN_PAGES = ["/shipments/new", "/couriers", "/notifications", "/settings
 /** Management can read these too. */
 const AUDIT_PAGES = ["/audit"];
 
+/** Extra downloads checked as admin: [path, content-type pattern]. */
+const DOWNLOADS: [string, RegExp][] = [];
+
 const PLACEHOLDER = /coming soon|\bPhase \d\b|Your Company|lorem ipsum/i;
 const ERROR_PAGE = /Application error|Internal Server Error|This page could not be found|Unhandled Runtime Error/i;
 
@@ -83,6 +86,24 @@ async function main() {
     const r = await open(path, adminCookie);
     const text = visible(r.html);
     ok(r.status === 200 && !ERROR_PAGE.test(text) && !PLACEHOLDER.test(text), `${path} → ${r.status}${PLACEHOLDER.test(text) ? " (placeholder text)" : ""}${ERROR_PAGE.test(text) ? " (error page)" : ""}`);
+  }
+
+  console.log(`\nDownloads (admin)`);
+  const { data: one } = await admin.from("shipments").select("id").not("awb", "is", null).limit(1).maybeSingle();
+  const downloads: [string, RegExp][] = [
+    ["/api/exports/shipments?format=xlsx", /spreadsheetml/],
+    ["/api/exports/shipments?format=csv&status=DELIVERED", /text\/csv/],
+    ["/api/exports/shipments?format=pdf&payment=COD", /application\/pdf/],
+    ["/api/templates/shipments?format=xlsx", /spreadsheetml/],
+    ["/api/templates/shipments?format=csv", /text\/csv/],
+    ...(one ? ([[`/api/shipments/${one.id}/label`, /application\/pdf/]] as [string, RegExp][]) : []),
+    ...DOWNLOADS,
+  ];
+  for (const [path, type] of downloads) {
+    const res = await fetch(`${BASE}${path}`, { headers: { cookie: adminCookie } });
+    const ct = res.headers.get("content-type") ?? "";
+    const size = (await res.arrayBuffer()).byteLength;
+    ok(res.status === 200 && type.test(ct) && size > 100, `${path} → ${res.status} ${ct.split(";")[0]} ${size} bytes`);
   }
 
   console.log(`\nManagement (view only) at ${BASE}`);

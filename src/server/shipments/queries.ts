@@ -1,12 +1,28 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database.types";
 import { supabaseServer } from "@/lib/supabase/server";
 import { isNormalizedStatus, type NormalizedStatus } from "@/lib/couriers/types";
 
 /**
  * Read queries for shipments. All use the user's session client, so RLS decides visibility.
  */
+type Db = SupabaseClient<Database>;
 
 export const PAGE_SIZE = 25;
+export const PAGE_SIZES = [25, 50, 100] as const;
+
+export const SORTS = {
+  created: "created_at",
+  dispatched: "dispatched_at",
+  edd: "edd",
+  updated: "current_status_at",
+  order: "order_no",
+  awb: "awb",
+  city: "ship_to_city",
+  value: "declared_value",
+} as const;
+export type SortKey = keyof typeof SORTS;
 
 export interface ShipmentFilters {
   q?: string;
@@ -14,20 +30,74 @@ export interface ShipmentFilters {
   statuses: NormalizedStatus[];
   courierId?: string;
   delayedOnly?: boolean;
+  /** yyyy-mm-dd, on the date the shipment was created (booked). */
+  from?: string;
+  to?: string;
+  state?: string;
+  country?: string;
+  payment?: "PREPAID" | "COD";
+  demo?: "only" | "hide";
+  sort: SortKey;
+  dir: "asc" | "desc";
   page: number;
+  pageSize: number;
 }
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function parseShipmentFilters(params: Record<string, string | string[] | undefined>): ShipmentFilters {
   const one = (k: string) => (typeof params[k] === "string" ? (params[k] as string) : undefined);
   const page = Math.max(1, Number.parseInt(one("page") ?? "1", 10) || 1);
+  const size = Number(one("size"));
   const courier = one("courier");
+  const sort = one("sort");
+  const payment = one("payment");
+  const country = one("country")?.toUpperCase();
   return {
     q: one("q")?.trim() || undefined,
     statuses: (one("status") ?? "").split(",").filter(isNormalizedStatus),
     courierId: courier && /^[0-9a-f-]{36}$/i.test(courier) ? courier : undefined,
     delayedOnly: one("delayed") === "1",
+    from: DATE.test(one("from") ?? "") ? one("from") : undefined,
+    to: DATE.test(one("to") ?? "") ? one("to") : undefined,
+    state: one("state")?.trim().slice(0, 60) || undefined,
+    country: country && /^[A-Z]{2}$/.test(country) ? country : undefined,
+    payment: payment === "PREPAID" || payment === "COD" ? payment : undefined,
+    demo: one("demo") === "only" || one("demo") === "hide" ? (one("demo") as "only" | "hide") : undefined,
+    sort: sort && sort in SORTS ? (sort as SortKey) : "created",
+    dir: one("dir") === "asc" ? "asc" : "desc",
     page,
+    pageSize: (PAGE_SIZES as readonly number[]).includes(size) ? size : PAGE_SIZE,
   };
+}
+
+/** The filters as URL params (for links that keep the current filters). */
+export function filtersToParams(f: ShipmentFilters, overrides: Record<string, string | null> = {}): URLSearchParams {
+  const p = new URLSearchParams();
+  const set = (k: string, v: string | undefined | null) => v && p.set(k, v);
+  set("q", f.q);
+  if (f.statuses.length) p.set("status", f.statuses.join(","));
+  set("courier", f.courierId);
+  if (f.delayedOnly) p.set("delayed", "1");
+  set("from", f.from);
+  set("to", f.to);
+  set("state", f.state);
+  set("country", f.country);
+  set("payment", f.payment);
+  set("demo", f.demo);
+  if (f.sort !== "created") p.set("sort", f.sort);
+  if (f.dir !== "desc") p.set("dir", f.dir);
+  if (f.pageSize !== PAGE_SIZE) p.set("size", String(f.pageSize));
+  if (f.page > 1) p.set("page", String(f.page));
+  for (const [k, v] of Object.entries(overrides)) {
+    if (v === null) p.delete(k);
+    else p.set(k, v);
+  }
+  return p;
+}
+
+export function hasActiveFilters(f: ShipmentFilters): boolean {
+  return Boolean(f.q || f.statuses.length || f.courierId || f.delayedOnly || f.from || f.to || f.state || f.country || f.payment || f.demo);
 }
 
 /**
@@ -38,47 +108,114 @@ export function sanitizeSearch(q: string): string {
   return q.replace(/[,()"'\\%*:]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
 }
 
-const LIST_COLUMNS =
-  "id, order_no, invoice_no, awb, ship_to_name, ship_to_city, ship_to_country, payment_type, current_status, current_status_at, last_location, dispatched_at, edd, delivered_at, is_delayed, courier:couriers(id, name)";
+export const LIST_COLUMNS =
+  "id, order_no, invoice_no, awb, ship_to_name, ship_to_phone, ship_to_city, ship_to_state, ship_to_country, payment_type, cod_amount, declared_value, currency, current_status, current_status_at, last_location, created_at, dispatched_at, edd, delivered_at, is_delayed, is_demo, attempt_count, weight_kg, courier:couriers(id, name, code, adapter_key)";
 
-export async function listShipments(filters: ShipmentFilters) {
-  const supabase = await supabaseServer();
-  let query = supabase.from("shipments").select(LIST_COLUMNS, { count: "exact" });
+/** Shipment IDs whose items match a SKU, product name or batch number. */
+async function idsByItem(db: Db, term: string): Promise<string[]> {
+  const like = `%${term}%`;
+  const { data } = await db.from("shipment_items").select("shipment_id").or(`sku.ilike.${like},name.ilike.${like},batch_no.ilike.${like}`).limit(1000);
+  return [...new Set((data ?? []).map((r) => r.shipment_id))];
+}
 
-  if (filters.q) {
-    const term = sanitizeSearch(filters.q);
+/** Apply the filters to a shipments query (shared by the list, exports and bulk actions). */
+/** The filter methods used below (the real builder type depends on the select string). */
+interface Filterable {
+  or(filters: string): Filterable;
+  in(column: string, values: string[]): Filterable;
+  eq(column: string, value: unknown): Filterable;
+  gte(column: string, value: string): Filterable;
+  lt(column: string, value: string): Filterable;
+  ilike(column: string, pattern: string): Filterable;
+}
+
+/** Shipment IDs matching the search through their products (look up before applyFilters). */
+export async function itemMatches(db: Db, f: ShipmentFilters): Promise<string[]> {
+  const term = f.q ? sanitizeSearch(f.q) : "";
+  return term ? idsByItem(db, term) : [];
+}
+
+/**
+ * Apply the filters to a shipments query (shared by the list, exports and bulk actions).
+ * Synchronous on purpose: the query builder is "thenable", so returning it from an async
+ * function would run it.
+ */
+export function applyFilters<Q>(query: Q, f: ShipmentFilters, ids: string[]): Q {
+  let q = query as unknown as Filterable;
+  if (f.q) {
+    const term = sanitizeSearch(f.q);
     if (term) {
       const like = `%${term}%`;
-      query = query.or(
-        ["awb", "order_no", "invoice_no", "ship_to_name", "ship_to_phone", "ship_to_email"]
-          .map((col) => `${col}.ilike.${like}`)
-          .join(","),
-      );
+      const ors = ["awb", "order_no", "invoice_no", "ship_to_name", "ship_to_phone", "ship_to_email", "ship_to_city"].map((col) => `${col}.ilike.${like}`);
+      if (ids.length) ors.push(`id.in.(${ids.slice(0, 500).join(",")})`);
+      q = q.or(ors.join(","));
     }
   }
-  if (filters.statuses.length) query = query.in("current_status", filters.statuses);
-  if (filters.courierId) query = query.eq("courier_id", filters.courierId);
-  if (filters.delayedOnly) query = query.eq("is_delayed", true);
+  if (f.statuses.length) q = q.in("current_status", f.statuses);
+  if (f.courierId) q = q.eq("courier_id", f.courierId);
+  if (f.delayedOnly) q = q.eq("is_delayed", true);
+  if (f.from) q = q.gte("created_at", `${f.from}T00:00:00+05:30`);
+  if (f.to) q = q.lt("created_at", nextDay(f.to));
+  if (f.state) q = q.ilike("ship_to_state", sanitizeSearch(f.state));
+  if (f.country) q = q.eq("ship_to_country", f.country);
+  if (f.payment) q = q.eq("payment_type", f.payment);
+  if (f.demo === "only") q = q.eq("is_demo", true);
+  if (f.demo === "hide") q = q.eq("is_demo", false);
+  return q as unknown as Q;
+}
 
-  const from = (filters.page - 1) * PAGE_SIZE;
+function nextDay(date: string): string {
+  const d = new Date(`${date}T00:00:00+05:30`);
+  return new Date(d.getTime() + 86_400_000).toISOString();
+}
+
+export async function listShipments(filters: ShipmentFilters) {
+  const db = await supabaseServer();
+  const ids = await itemMatches(db, filters);
+  const query = applyFilters(db.from("shipments").select(LIST_COLUMNS, { count: "exact" }), filters, ids);
+  const from = (filters.page - 1) * filters.pageSize;
   const { data, count, error } = await query
-    .order("dispatched_at", { ascending: false, nullsFirst: true })
-    .range(from, from + PAGE_SIZE - 1);
+    .order(SORTS[filters.sort], { ascending: filters.dir === "asc", nullsFirst: false })
+    .order("id")
+    .range(from, from + filters.pageSize - 1);
   if (error) throw new Error(`Loading shipments failed: ${error.message}`);
   return { rows: data ?? [], total: count ?? 0 };
 }
 
 export type ShipmentListRow = Awaited<ReturnType<typeof listShipments>>["rows"][number];
 
+/** All shipments matching the filters (for exports), capped. */
+export async function listAllShipments(filters: ShipmentFilters, cap = 5000) {
+  const db = await supabaseServer();
+  const rows: ShipmentListRow[] = [];
+  const ids = await itemMatches(db, filters);
+  for (let from = 0; from < cap; from += 1000) {
+    const query = applyFilters(db.from("shipments").select(`${LIST_COLUMNS}, items:shipment_items(sku, name, batch_no, qty)`), filters, ids);
+    const { data, error } = await query.order(SORTS[filters.sort], { ascending: filters.dir === "asc", nullsFirst: false }).order("id").range(from, Math.min(cap, from + 1000) - 1);
+    if (error) throw new Error(`Loading shipments failed: ${error.message}`);
+    rows.push(...((data ?? []) as unknown as ShipmentListRow[]));
+    if (!data || data.length < 1000) break;
+  }
+  return rows as (ShipmentListRow & { items?: { sku: string; name: string; batch_no: string | null; qty: number }[] })[];
+}
+
+export async function listShipmentsByIds(ids: string[]) {
+  const db = await supabaseServer();
+  const { data, error } = await db.from("shipments").select(`${LIST_COLUMNS}, items:shipment_items(sku, name, batch_no, qty)`).in("id", ids.slice(0, 1000));
+  if (error) throw new Error(`Loading shipments failed: ${error.message}`);
+  return (data ?? []) as unknown as (ShipmentListRow & { items?: { sku: string; name: string; batch_no: string | null; qty: number }[] })[];
+}
+
 export async function getShipment(id: string) {
   const supabase = await supabaseServer();
   const { data, error } = await supabase
     .from("shipments")
     .select(
-      "*, courier:couriers(id, name, code, adapter_key), customer:customers(id, name, company, phone, email), items:shipment_items(id, sku, name, batch_no, qty), events:tracking_events(id, status, raw_status, raw_code, description, location, lat, lng, occurred_at, source)",
+      "*, courier:couriers(id, name, code, adapter_key), customer:customers(id, name, company, phone, email), items:shipment_items(id, sku, name, batch_no, qty, product_id), events:tracking_events(id, status, raw_status, raw_code, description, location, lat, lng, occurred_at, source), pod:proof_of_delivery(*), cod:cod_records(*), rto:rto_records(*), notes:shipment_notes(id, body, created_at, author_id), exceptions(id, type, status, priority, title, opened_at, resolved_at)",
     )
     .eq("id", id)
     .order("occurred_at", { referencedTable: "tracking_events", ascending: false })
+    .order("created_at", { referencedTable: "shipment_notes", ascending: false })
     .maybeSingle();
   if (error) throw new Error(`Loading shipment failed: ${error.message}`);
   return data;
@@ -88,19 +225,16 @@ export type ShipmentDetail = NonNullable<Awaited<ReturnType<typeof getShipment>>
 
 export async function findShipmentByReference(reference: string) {
   const supabase = await supabaseServer();
-  const term = reference.trim();
-  const { data, error } = await supabase
-    .from("shipments")
-    .select("id")
-    .or(`awb.eq.${sanitizeSearch(term)},order_no.eq.${sanitizeSearch(term)},invoice_no.eq.${sanitizeSearch(term)}`)
-    .limit(2);
+  const term = sanitizeSearch(reference.trim());
+  if (!term) return [];
+  const { data, error } = await supabase.from("shipments").select("id").or(`awb.eq.${term},order_no.eq.${term},invoice_no.eq.${term}`).limit(2);
   if (error) throw new Error(`Lookup failed: ${error.message}`);
   return data ?? [];
 }
 
 export async function listCourierOptions() {
   const supabase = await supabaseServer();
-  const { data } = await supabase.from("couriers").select("id, name").order("name");
+  const { data } = await supabase.from("couriers").select("id, name, code, adapter_key").order("name");
   return data ?? [];
 }
 
@@ -122,4 +256,17 @@ export async function listAttentionShipments(limit = 8) {
     .limit(limit);
   if (error) throw new Error(`Loading shipments failed: ${error.message}`);
   return data ?? [];
+}
+
+/** Distinct states with shipments (for the filter dropdown). */
+export async function listStates(): Promise<string[]> {
+  const supabase = await supabaseServer();
+  const { data } = await supabase.from("shipments").select("ship_to_state").not("ship_to_state", "is", null).limit(5000);
+  return [...new Set((data ?? []).map((r) => r.ship_to_state as string))].sort();
+}
+
+export async function listCountries(): Promise<string[]> {
+  const supabase = await supabaseServer();
+  const { data } = await supabase.from("shipments").select("ship_to_country").limit(5000);
+  return [...new Set((data ?? []).map((r) => r.ship_to_country))].sort();
 }
