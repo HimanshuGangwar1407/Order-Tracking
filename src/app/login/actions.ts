@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { appUrl } from "@/lib/app-url";
 import { z } from "zod";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -9,10 +10,6 @@ export interface LoginState {
   message?: string;
 }
 
-/** Base URL for links in auth emails (invite, password reset). */
-function appUrl(): string {
-  return (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
-}
 
 export async function requestPasswordReset(_prev: LoginState, formData: FormData): Promise<LoginState> {
   const email = z.email().safeParse(formData.get("email"));

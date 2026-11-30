@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { appUrl } from "@/lib/app-url";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -93,7 +94,7 @@ export default async function ShipmentDetailPage({ params, searchParams }: PageP
   const dest = s.ship_to_city ? findPlace(s.ship_to_city) : undefined;
   if (dest && s.current_status !== "DELIVERED") scanPoints.push({ lat: dest.lat, lng: dest.lng, label: `Destination: ${dest.city}`, kind: "destination" });
 
-  const trackingUrl = `${(process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "")}/track/${s.public_token}`;
+  const trackingUrl = `${appUrl()}/track/${s.public_token}`;
   const courierChoice = couriers.find((c) => c.id === s.courier_id);
   const rtoStatus = s.current_status === "RTO_INITIATED" || s.current_status === "RTO_DELIVERED";
 

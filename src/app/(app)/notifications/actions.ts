@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { appUrl } from "@/lib/app-url";
 import { z } from "zod";
 import type { ActionResult } from "@/components/forms";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -79,7 +80,7 @@ export async function sendTestAction(templateId: string): Promise<ActionResult> 
     status: "Out for delivery",
     edd: new Date().toISOString().slice(0, 10),
     location: "Pune",
-    tracking_url: `${(process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "")}/track/sample`,
+    tracking_url: `${appUrl()}/track/sample`,
     company_name: settings.companyName,
   };
   const r = await provider.send({ to: user.email, subject: `[Test] ${renderTemplate(t.subject ?? t.event, values)}`, text: renderTemplate(t.body, values) });

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { appUrl } from "@/lib/app-url";
 import { z } from "zod";
 import type { ActionResult } from "@/components/forms";
 import { ROLES, type Role } from "@/lib/permissions";
@@ -18,9 +19,6 @@ async function admin(): Promise<{ id: string } | ActionResult> {
 }
 const isResult = (v: unknown): v is ActionResult => typeof v === "object" && v !== null && "ok" in v;
 
-function appUrl(): string {
-  return (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
-}
 
 const inviteSchema = z.object({
   email: z.email("Enter a valid email address").transform((v) => v.trim().toLowerCase()),

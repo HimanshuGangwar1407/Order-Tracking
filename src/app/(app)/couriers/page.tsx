@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { appUrl } from "@/lib/app-url";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import clsx from "clsx";
@@ -54,7 +55,7 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
     ),
   ]);
   const countBy = new Map(counts);
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
+  const base = appUrl();
 
   const rows = (couriers ?? []).map((c) => {
     const def = findCourierDefinition(c.adapter_key);
@@ -133,7 +134,7 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
               <div className="grid gap-4 border-t border-slate-100 p-4 lg:grid-cols-2">
                 <div className="min-w-0 space-y-2 text-sm">
                   <p className="font-medium text-slate-900">Webhook URL</p>
-                  <CopyField value={`${appUrl || "https://<your-app>"}/api/webhooks/${c.code}`} label="webhook URL" />
+                  <CopyField value={`${base}/api/webhooks/${c.code}`} label="webhook URL" />
                   {WEBHOOK_NOTES[c.adapter_key] ? <p className="text-xs text-slate-500">{WEBHOOK_NOTES[c.adapter_key]}</p> : null}
                   <p className="pt-2 font-medium text-slate-900">Recent syncs</p>
                   {c.runs.length ? (

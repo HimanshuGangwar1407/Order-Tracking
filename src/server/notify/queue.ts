@@ -1,6 +1,7 @@
 // Not marked server-only: used by ingest (also from scripts) and the send-notifications cron.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
+import { appUrl } from "@/lib/app-url";
 import { STATUS_META } from "@/lib/status";
 import type { NormalizedStatus } from "@/lib/couriers/types";
 import { getProviders, renderTemplate, type Channel } from "./providers";
@@ -65,7 +66,7 @@ export async function queueNotifications(db: Db, shipmentId: string, events: Not
   ]);
   const shipment = s as ShipmentForNotify | null;
   if (!shipment || shipment.is_demo || !rules?.length) return 0;
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/+$/, "");
+  const base = appUrl();
   const values = {
     customer_name: shipment.ship_to_name ?? "there",
     order_no: shipment.order_no,
@@ -74,7 +75,7 @@ export async function queueNotifications(db: Db, shipmentId: string, events: Not
     status: STATUS_META[shipment.current_status as NormalizedStatus]?.label ?? shipment.current_status,
     edd: shipment.edd ?? "to be confirmed",
     location: shipment.last_location ?? "",
-    tracking_url: `${appUrl}/track/${shipment.public_token}`,
+    tracking_url: `${base}/track/${shipment.public_token}`,
     company_name: settings?.company_name ?? "",
   };
   const rows: Database["public"]["Tables"]["notification_outbox"]["Insert"][] = [];
