@@ -196,7 +196,7 @@ To-do (tick each module once it is committed):
   - create, edit, cancel, book with the courier, label, share link
   - import from CSV/.xlsx with a template and an error report
 - [x] **M5 Shipment detail:** EDD vs actual, timeline with raw status, map, POD, COD, notes, activity
-- [ ] **M6 Tracking:** Track page for many AWBs at once, and the public `/track/[id]` page
+- [x] **M6 Tracking:** Track page for many AWBs at once, and the public `/track/[id]` page
 - [ ] **M7 Exceptions:** engine (cron) and queue
 - [ ] **M8 Product trace:** search and export
 - [ ] **M9 Couriers:** page additions and courier performance

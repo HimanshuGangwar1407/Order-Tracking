@@ -110,6 +110,27 @@ async function main() {
     ok(res.status === 200 && type.test(ct) && size > 100, `${path} → ${res.status} ${ct.split(";")[0]} ${size} bytes`);
   }
 
+  console.log(`\nPublic tracking page (signed out)`);
+  const { data: pub } = await admin
+    .from("shipments")
+    .select("awb, public_token, ship_to_name, ship_to_phone, ship_to_address1")
+    .not("awb", "is", null)
+    .not("ship_to_name", "is", null)
+    .not("ship_to_phone", "is", null)
+    .limit(1)
+    .maybeSingle();
+  if (pub) {
+    for (const ref of [pub.public_token, pub.awb!]) {
+      const r = await open(`/track/${encodeURIComponent(ref)}`, "");
+      const leaks = [pub.ship_to_name, pub.ship_to_phone, pub.ship_to_address1].filter((v): v is string => Boolean(v) && r.html.includes(v!));
+      ok(r.status === 200 && r.html.includes(pub.awb!) && leaks.length === 0, `/track/${ref.slice(0, 8)}… → ${r.status}${leaks.length ? ` LEAKS ${leaks.join(", ")}` : ", no personal data"}`);
+    }
+  }
+  const unknown = await open("/track/NOSUCHAWB000", "");
+  ok(unknown.status === 200 && /couldn.t find/i.test(unknown.html), `/track/<unknown> → friendly not-found (${unknown.status})`);
+  const internal = await open("/track", "");
+  ok(internal.status === 307, `/track (internal search) needs sign-in → ${internal.status}`);
+
   console.log(`\nManagement (view only) at ${BASE}`);
   for (const path of [...ALL_PAGES, ...AUDIT_PAGES]) {
     const r = await open(path, mgmtCookie);
