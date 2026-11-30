@@ -27,7 +27,10 @@ const ADMIN_PAGES = ["/shipments/new", "/couriers", "/notifications", "/settings
 const AUDIT_PAGES = ["/audit"];
 
 /** Extra downloads checked as admin: [path, content-type pattern]. */
-const DOWNLOADS: [string, RegExp][] = [];
+const DOWNLOADS: [string, RegExp][] = [
+  ["/api/exports/trace?q=NUT-MULTI&format=xlsx", /spreadsheetml/],
+  ["/api/exports/trace?q=B26&format=pdf", /application\/pdf/],
+];
 
 const PLACEHOLDER = /coming soon|\bPhase \d\b|Your Company|lorem ipsum/i;
 const ERROR_PAGE = /Application error|Internal Server Error|This page could not be found|Unhandled Runtime Error/i;
