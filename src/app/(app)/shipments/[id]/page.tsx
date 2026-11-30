@@ -103,12 +103,15 @@ export default async function ShipmentDetailPage({ params }: PageProps<"/shipmen
                 [
                   "Address",
                   <span key="a">
-                    {s.ship_to_address1}
-                    {s.ship_to_address2 ? <>, {s.ship_to_address2}</> : null}
-                    <br />
-                    {s.ship_to_city}
-                    {s.ship_to_state ? `, ${s.ship_to_state}` : ""} {s.ship_to_postal_code}
-                    <br />
+                    {s.ship_to_address1 ? (
+                      <>
+                        {s.ship_to_address1}
+                        {s.ship_to_address2 ? <>, {s.ship_to_address2}</> : null}
+                        <br />
+                      </>
+                    ) : null}
+                    {[s.ship_to_city, s.ship_to_state].filter(Boolean).join(", ")} {s.ship_to_postal_code ?? ""}
+                    {s.ship_to_city || s.ship_to_postal_code ? <br /> : null}
                     {countryName(s.ship_to_country)}
                   </span>,
                 ],

@@ -60,6 +60,15 @@ describe("cron + Ekart setup", () => {
     expect(res.rows).toEqual([{ code: "ekart", name: "Ekart", adapter_key: "ekart", is_enabled: true }]);
   });
 
+  it("allows a shipment with just courier + tracking ID (address optional)", async () => {
+    const res = await db.query<{ id: string }>(
+      `insert into public.shipments (order_no, awb, ship_to_country, courier_id)
+       values ('ORD-AWB-ONLY', 'AWBONLY123', 'IN', (select id from public.couriers where code = 'ekart')) returning id`,
+    );
+    expect(res.rows).toHaveLength(1);
+    await expect(db.query(`insert into public.shipments (order_no, awb) values ('X', 'Y')`)).rejects.toThrow(/ship_to_country/);
+  });
+
   it("adds Shipway as an enabled courier using the shipway adapter (idempotent)", async () => {
     await db.exec(readFileSync(join(MIGRATIONS_DIR, "20261130000003_shipway_courier.sql"), "utf8"));
     const res = await db.query(`select code, name, adapter_key, is_enabled from public.couriers where code = 'shipway'`);

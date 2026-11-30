@@ -66,7 +66,14 @@ export function createShipwayAdapter(config: AdapterConfig, options: ShipwayAdap
       if (!item.tracking_details) {
         throw new CourierError(`shipway: ${item.error || "no tracking details"}`, "shipway", { retryable: false, status: 404 });
       }
-      return { awb: request.awb, events: shipwayTrackToEvents(item), edd: null, raw: items };
+      const detail = item.tracking_details.shipment_details?.[0];
+      return {
+        awb: request.awb,
+        events: shipwayTrackToEvents(item),
+        edd: null,
+        consignee: { name: detail?.consignee_name?.trim() || null, city: detail?.destination?.trim() || null },
+        raw: items,
+      };
     },
 
     async createShipment(): Promise<never> {

@@ -100,6 +100,11 @@ export interface TrackingResult {
   awb: string;
   events: CourierTrackingEvent[];
   edd?: string | null;
+  /**
+   * Recipient details when the courier's tracking reports them (e.g. Shipway's consignee_name /
+   * destination). Only used to fill blanks on shipments added from just a tracking ID.
+   */
+  consignee?: { name?: string | null; city?: string | null } | null;
   raw: unknown;
 }
 

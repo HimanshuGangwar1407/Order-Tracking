@@ -176,7 +176,12 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
       To do: Delhivery scan history + push webhooks (via Delhivery's integration team), Ekart webhook
       verification (spec doesn't say how the HMAC is sent; learn it from stored requests),
       `jobs` table for webhook retries, Integration Health page.
-- [ ] **Phase 3: Shipment operations.** Create/edit form, CSV/Excel bulk import with preview, REST API
+- [ ] **Phase 3: Shipment operations.** *Started 2026-11-30:* `/shipments/new` adds shipments by
+      courier + tracking ID (single form, or rows pasted from Excel/Sheets / a CSV, with preview;
+      `src/server/shipments/bulk.ts` + `add.ts`), tracking fetched immediately. Delivery address
+      is optional (migration `…0005`); Shipway tracking fills name/city when blank. Delhivery and
+      Ekart APIs can't list shipments, so their parcels come in this way.
+      Still to do: Create/edit form, .xlsx upload, REST API
       `/api/v1` with API keys + OpenAPI/Swagger at `/api/docs`, global search + filters, map
       view, labels + POD files in Supabase Storage, Realtime live updates.
 - [ ] **Phase 4: Exceptions, traceability, COD & returns.** Exception engine (SLA breach, no scan

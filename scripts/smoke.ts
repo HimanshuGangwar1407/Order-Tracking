@@ -20,6 +20,8 @@ import { delhiveryStatusMap } from "../src/lib/couriers/delhivery/status-map";
 import { shipwayStatusMap } from "../src/lib/couriers/shipway/status-map";
 import { refreshShipmentTracking } from "../src/server/tracking/ingest";
 import { syncShipwayOrders } from "../src/server/imports/shipway-orders";
+import { addShipments } from "../src/server/shipments/add";
+import { parseBulkShipments } from "../src/server/shipments/bulk";
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const PUB = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!;
@@ -195,6 +197,19 @@ async function main() {
     ok(false, `Shipway: ${e instanceof Error ? e.message : e}`);
   }
 
+  console.log("\nAdd shipments by tracking ID (temporary simulated courier)");
+  {
+    const smokeCourier = { id: created.couriers[0]!, code: `smoke_${RUN}`, name: `Smoke test ${RUN}` };
+    const text = `AWB\tOrder No\tCity\nSMKADD${RUN.toUpperCase()}\tSMOKE-${RUN}-ADD\tPune\n`;
+    const parsed = parseBulkShipments(text, [smokeCourier], smokeCourier.id);
+    ok(parsed.rows.length === 1 && parsed.rows[0]!.errors.length === 0, `pasted row parsed (${parsed.rows[0]?.awb})`);
+    const first = await addShipments(admin, admin, parsed.rows, created.users[0]!);
+    const again = await addShipments(admin, admin, parsed.rows, created.users[0]!);
+    ok(first.added === 1 && first.tracked === 1 && again.added === 0 && again.existing === 1, `added ${first.added}, tracked ${first.tracked}; re-adding finds ${again.existing} existing`);
+    const { data: added } = await admin.from("shipments").select("ship_to_name, ship_to_city, ship_to_address1").eq("order_no", `SMOKE-${RUN}-ADD`).maybeSingle();
+    ok(added && added.ship_to_name === null && added.ship_to_address1 === null && added.ship_to_city === "Pune", "shipment saved without an address (name/address empty, city from the sheet)");
+  }
+
   console.log("\nShipway order import (fake Shipway response, real database)");
   if (process.env.SHIPWAY_API_TOKEN && process.env.SHIPWAY_BASE_URL) {
     const fakeOrder = {
@@ -296,7 +311,14 @@ async function main() {
   }
   ok(!/EKART_PASSWORD=|s3cret/.test(couriers.html) && !couriers.html.includes(process.env.EKART_PASSWORD ?? "\u0000"), "/couriers never shows credential values");
 
+  const addPage = await page("/shipments/new", adminCookie);
+  ok(addPage.status === 200 && addPage.html.includes("Add one shipment") && addPage.html.includes("Delhivery"), `admin /shipments/new → ${addPage.status}`);
+  const list = await page("/shipments", adminCookie);
+  ok(list.html.includes("/shipments/new"), "shipments list links to Add shipments");
+
   const mgmtCookie = await sessionCookie(email("management"));
+  const mgmtAdd = await page("/shipments/new", mgmtCookie);
+  ok(mgmtAdd.status === 307 && mgmtAdd.location?.includes("/dashboard"), `management /shipments/new → redirected (${mgmtAdd.status})`);
   const mgmtCouriers = await page("/couriers", mgmtCookie);
   ok(mgmtCouriers.status === 307 && mgmtCouriers.location?.includes("/dashboard"), `management /couriers → redirected (${mgmtCouriers.status})`);
   const mgmtDetail = await page(`/shipments/${shipment.id}`, mgmtCookie);

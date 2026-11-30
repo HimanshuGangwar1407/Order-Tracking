@@ -211,7 +211,7 @@ async function main() {
   const worker = async () => {
     for (let s = queue.shift(); s; s = queue.shift()) {
       const journey = journeySoFar(
-        { awb: s.awb!, dispatchedAt: s.dispatched_at!, destination: { city: s.ship_to_city, country: s.ship_to_country } },
+        { awb: s.awb!, dispatchedAt: s.dispatched_at!, destination: { city: s.ship_to_city!, country: s.ship_to_country } },
         now,
       );
       const outcome = await ingestTrackingResult(db, s, "mock", { events: journey, edd: s.edd }, "SEED", now);

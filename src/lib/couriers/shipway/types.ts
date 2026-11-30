@@ -31,6 +31,7 @@ export const shipmentDetailSchema = z.looseObject({
   current_status: z.string().nullish(),
   delivered_to: z.string().nullish(),
   destination: z.string().nullish(),
+  consignee_name: z.string().nullish(),
   origin: z.string().nullish(),
 });
 

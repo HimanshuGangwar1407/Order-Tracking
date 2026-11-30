@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Plus } from "lucide-react";
 import { EmptyState, PageHeader, buttonClasses, inputClasses } from "@/components/ui";
 import { ShipmentsTable } from "@/components/shipments/shipments-table";
 import { NORMALIZED_STATUSES } from "@/lib/couriers/types";
 import { STATUS_META } from "@/lib/status";
+import { can } from "@/lib/permissions";
 import { requireUser } from "@/server/auth/session";
 import { getAppSettings } from "@/server/settings";
 import { listCourierOptions, listShipments, PAGE_SIZE, parseShipmentFilters } from "@/server/shipments/queries";
@@ -11,7 +13,7 @@ import { listCourierOptions, listShipments, PAGE_SIZE, parseShipmentFilters } fr
 export const metadata: Metadata = { title: "Shipments" };
 
 export default async function ShipmentsPage({ searchParams }: PageProps<"/shipments">) {
-  await requireUser();
+  const user = await requireUser();
   const filters = parseShipmentFilters(await searchParams);
   const [{ rows, total }, couriers, settings] = await Promise.all([
     listShipments(filters),
@@ -32,7 +34,17 @@ export default async function ShipmentsPage({ searchParams }: PageProps<"/shipme
 
   return (
     <div>
-      <PageHeader title="Shipments" description={`${total} shipment${total === 1 ? "" : "s"}`} />
+      <PageHeader
+        title="Shipments"
+        description={`${total} shipment${total === 1 ? "" : "s"}`}
+        actions={
+          can(user.role, "shipments.write") ? (
+            <Link href="/shipments/new" className={buttonClasses.primary}>
+              <Plus className="size-4" aria-hidden /> Add shipments
+            </Link>
+          ) : null
+        }
+      />
 
       <form className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_auto_auto]" role="search">
         <input
@@ -95,7 +107,13 @@ export default async function ShipmentsPage({ searchParams }: PageProps<"/shipme
           ) : null}
         </>
       ) : (
-        <EmptyState title="No shipments match these filters" />
+        <EmptyState title={total === 0 && !filters.q && !filters.statuses.length && !filters.courierId && !filters.delayedOnly ? "No shipments yet" : "No shipments match these filters"}>
+          {can(user.role, "shipments.write") ? (
+            <Link href="/shipments/new" className="text-brand underline">
+              Add shipments by tracking ID
+            </Link>
+          ) : null}
+        </EmptyState>
       )}
     </div>
   );

@@ -291,14 +291,14 @@ export type Database = {
           payment_type: Database["public"]["Enums"]["payment_type"]
           poll_error_count: number
           public_token: string
-          ship_to_address1: string
+          ship_to_address1: string | null
           ship_to_address2: string | null
-          ship_to_city: string
+          ship_to_city: string | null
           ship_to_country: string
           ship_to_email: string | null
-          ship_to_name: string
+          ship_to_name: string | null
           ship_to_phone: string | null
-          ship_to_postal_code: string
+          ship_to_postal_code: string | null
           ship_to_state: string | null
           updated_at: string
           weight_kg: number | null
@@ -331,14 +331,14 @@ export type Database = {
           payment_type?: Database["public"]["Enums"]["payment_type"]
           poll_error_count?: number
           public_token?: string
-          ship_to_address1: string
+          ship_to_address1?: string | null
           ship_to_address2?: string | null
-          ship_to_city: string
+          ship_to_city?: string | null
           ship_to_country: string
           ship_to_email?: string | null
-          ship_to_name: string
+          ship_to_name?: string | null
           ship_to_phone?: string | null
-          ship_to_postal_code: string
+          ship_to_postal_code?: string | null
           ship_to_state?: string | null
           updated_at?: string
           weight_kg?: number | null
@@ -371,14 +371,14 @@ export type Database = {
           payment_type?: Database["public"]["Enums"]["payment_type"]
           poll_error_count?: number
           public_token?: string
-          ship_to_address1?: string
+          ship_to_address1?: string | null
           ship_to_address2?: string | null
-          ship_to_city?: string
+          ship_to_city?: string | null
           ship_to_country?: string
           ship_to_email?: string | null
-          ship_to_name?: string
+          ship_to_name?: string | null
           ship_to_phone?: string | null
-          ship_to_postal_code?: string
+          ship_to_postal_code?: string | null
           ship_to_state?: string | null
           updated_at?: string
           weight_kg?: number | null

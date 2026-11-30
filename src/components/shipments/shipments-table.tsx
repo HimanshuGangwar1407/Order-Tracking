@@ -30,9 +30,9 @@ export function ShipmentsTable({ rows, timeZone }: { rows: ShipmentListRow[]; ti
                   <div className="text-xs text-slate-500">{s.order_no}</div>
                 </td>
                 <td className="px-4 py-3">
-                  <div className="text-slate-900">{s.ship_to_name}</div>
+                  <div className="text-slate-900">{s.ship_to_name ?? "—"}</div>
                   <div className="text-xs text-slate-500">
-                    {s.ship_to_city}, {s.ship_to_country}
+                    {[s.ship_to_city, s.ship_to_country].filter(Boolean).join(", ")}
                   </div>
                 </td>
                 <td className="px-4 py-3 text-slate-700">{s.courier?.name ?? "—"}</td>
@@ -63,13 +63,13 @@ export function ShipmentsTable({ rows, timeZone }: { rows: ShipmentListRow[]; ti
                 <div className="min-w-0">
                   <p className="truncate font-medium text-slate-900">{s.awb ?? "No AWB yet"}</p>
                   <p className="truncate text-xs text-slate-500">
-                    {s.order_no} · {s.ship_to_name}
+                    {s.order_no}{s.ship_to_name ? ` · ${s.ship_to_name}` : ""}
                   </p>
                 </div>
                 <StatusBadge status={s.current_status} />
               </div>
               <p className="mt-1 truncate text-xs text-slate-500">
-                {s.courier?.name ?? "—"} · {s.ship_to_city}, {s.ship_to_country} · EDD {formatDate(s.edd, timeZone)}
+                {s.courier?.name ?? "—"} · {[s.ship_to_city, s.ship_to_country].filter(Boolean).join(", ")} · EDD {formatDate(s.edd, timeZone)}
               </p>
             </Link>
           </li>

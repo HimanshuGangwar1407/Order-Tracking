@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables } from "@/lib/supabase/database.types";
 import { createConfiguredAdapter, getMapping } from "@/lib/couriers/registry";
-import { CourierNotConfigured, type NormalizedStatus, type TrackingResult } from "@/lib/couriers/types";
+import { CourierError, CourierNotConfigured, type NormalizedStatus, type TrackingResult } from "@/lib/couriers/types";
 import { normalizeEvents, type EventSource } from "./normalize";
 import { deriveShipmentState, nextPollAt, pollRetryAt, type ShipmentState } from "./state";
 
@@ -16,7 +16,8 @@ type Db = SupabaseClient<Database>;
 type ShipmentForIngest = Pick<
   Tables<"shipments">,
   "id" | "current_status" | "current_status_at" | "edd" | "awb" | "dispatched_at" | "ship_to_city" | "ship_to_country"
->;
+> &
+  Partial<Pick<Tables<"shipments">, "ship_to_name">>;
 
 export interface IngestOutcome {
   received: number;
@@ -30,7 +31,7 @@ export async function ingestTrackingResult(
   db: Db,
   shipment: ShipmentForIngest,
   adapterKey: string,
-  result: Pick<TrackingResult, "events" | "edd">,
+  result: Pick<TrackingResult, "events" | "edd" | "consignee">,
   source: EventSource,
   now: Date = new Date(),
 ): Promise<IngestOutcome> {
@@ -62,10 +63,16 @@ export async function ingestTrackingResult(
     now,
   );
 
+  // Shipments added from just a tracking ID: take name/city from the courier when it reports them.
+  const fill: { ship_to_name?: string; ship_to_city?: string } = {};
+  if (result.consignee?.name && shipment.ship_to_name === null) fill.ship_to_name = result.consignee.name;
+  if (result.consignee?.city && !shipment.ship_to_city) fill.ship_to_city = result.consignee.city;
+
   const { error: updateError } = await db
     .from("shipments")
     .update({
       ...state,
+      ...fill,
       edd,
       next_poll_at: nextPollAt(state.current_status, state.last_event_at, now),
       poll_error_count: 0,
@@ -91,7 +98,7 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
   const { data: shipment, error } = await db
     .from("shipments")
     .select(
-      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_city, ship_to_country, poll_error_count, courier:couriers(id, code, adapter_key, is_enabled, settings)",
+      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_name, ship_to_city, ship_to_country, poll_error_count, courier:couriers(id, code, adapter_key, is_enabled, settings)",
     )
     .eq("id", shipmentId)
     .single();
@@ -108,7 +115,7 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
     const result = await adapter.getTracking({
       awb: shipment.awb,
       dispatchedAt: shipment.dispatched_at,
-      destination: { city: shipment.ship_to_city, country: shipment.ship_to_country },
+      destination: shipment.ship_to_city ? { city: shipment.ship_to_city, country: shipment.ship_to_country } : null,
     });
     const outcome = await ingestTrackingResult(db, shipment, courier.adapter_key, result, "POLL", now);
     await db
@@ -118,9 +125,16 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
     return outcome;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    // "Tracking ID not found" means the courier answered fine: it's this shipment's problem (a
+    // typo, or not in the courier's system yet), so don't flag the whole courier as failing.
+    const shipmentOnly = err instanceof CourierError && err.options.status === 404;
     await db
       .from("couriers")
-      .update({ last_sync_at: now.toISOString(), last_error: message.slice(0, 500), last_error_at: now.toISOString() })
+      .update(
+        shipmentOnly
+          ? { last_sync_at: now.toISOString(), last_success_at: now.toISOString() }
+          : { last_sync_at: now.toISOString(), last_error: message.slice(0, 500), last_error_at: now.toISOString() },
+      )
       .eq("id", courier.id);
     const errors = shipment.poll_error_count + 1;
     await db
