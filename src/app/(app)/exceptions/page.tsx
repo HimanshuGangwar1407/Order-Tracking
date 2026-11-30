@@ -161,7 +161,7 @@ export default async function ExceptionsPage({ searchParams }: PageProps<"/excep
       </form>
 
       <div className={clsx("grid gap-6", ex ? "xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : "")}>
-        <div>
+        <div className="min-w-0">
           {rows && rows.length ? (
             <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
               {rows.map((r) => (

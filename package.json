@@ -24,7 +24,8 @@
     "seed:demo": "tsx --env-file-if-exists=.env.local scripts/seed-demo.ts",
     "cron:exceptions": "node --env-file-if-exists=.env.local scripts/cron.mjs scan-exceptions",
     "cron:reports": "node --env-file-if-exists=.env.local scripts/cron.mjs run-reports",
-    "cron:notifications": "node --env-file-if-exists=.env.local scripts/cron.mjs send-notifications"
+    "cron:notifications": "node --env-file-if-exists=.env.local scripts/cron.mjs send-notifications",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

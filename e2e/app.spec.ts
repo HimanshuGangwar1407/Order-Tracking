@@ -1,0 +1,171 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { adminDb, fitsWidth, RUN_FILE, signIn, type RunInfo } from "./support";
+
+const info = () => JSON.parse(readFileSync(RUN_FILE, "utf8")) as RunInfo;
+
+test.describe.configure({ mode: "serial" });
+
+test.describe("Admin", () => {
+  test.beforeEach(async ({ page }) => {
+    const i = info();
+    await signIn(page, i.admin.email, i.password);
+  });
+
+  test("dashboard shows KPIs, charts and live status", async ({ page }) => {
+    await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+    await expect(page.getByText("Total shipments")).toBeVisible();
+    await page.getByRole("link", { name: "7 days" }).click();
+    await expect(page).toHaveURL(/range=7d/);
+  });
+
+  test("create a shipment (draft) with a product and batch", async ({ page }) => {
+    const i = info();
+    await page.goto("/shipments/new");
+    const courier = page.getByRole("combobox", { name: "Courier" });
+    await courier.selectOption({ index: 1 });
+    await page.getByLabel(/Save as draft/).check();
+    await page.getByLabel("Contact name").fill(`E2E ${i.run} Customer`);
+    await page.getByLabel("Phone").fill("+91 9000000001");
+    await page.getByLabel("Address", { exact: true }).fill("1 Test Road");
+    await page.getByLabel("City").fill("Pune");
+    await page.getByLabel("State").fill("Maharashtra");
+    await page.getByLabel("PIN / postal code").fill("411001");
+    await page.getByLabel("Order no.").fill(`E2E-${i.run}-1`);
+    await page.getByLabel("Weight (kg)").fill("1.2");
+    await page.getByLabel("SKU").first().fill(`E2E-${i.run}-SKU`);
+    await page.getByLabel("Product name").first().fill("E2E test product");
+    await page.getByLabel("Batch / lot no.").first().fill(`E2E-${i.run}-B1`);
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await page.waitForURL(/\/shipments\/[0-9a-f-]{36}/);
+    await expect(page.getByText(`Order E2E-${i.run}-1`)).toBeVisible();
+    await expect(page.getByText(`E2E-${i.run}-B1`)).toBeVisible();
+  });
+
+  test("bulk import from CSV with preview", async ({ page }) => {
+    const i = info();
+    const { data: c } = await adminDb().from("couriers").select("name").eq("is_enabled", true).neq("adapter_key", "mock").limit(1).single();
+    const file = join(tmpdir(), `e2e-${i.run}.csv`);
+    writeFileSync(
+      file,
+      [
+        "Order No,Courier,Customer Name,Address,City,State,PIN Code,SKU,Product Name,Batch No,Qty",
+        `E2E-${i.run}-IMP1,${c!.name},E2E ${i.run} Import,2 Test Road,Pune,Maharashtra,411001,E2E-${i.run}-SKU,E2E product,E2E-${i.run}-B2,3`,
+        `E2E-${i.run}-IMP2,${c!.name},E2E ${i.run} Import,3 Test Road,Delhi,Delhi,110001,E2E-${i.run}-SKU,E2E product,E2E-${i.run}-B2,1`,
+      ].join("\n"),
+    );
+    await page.goto("/shipments/import");
+    await page.getByLabel("Spreadsheet file").setInputFiles(file);
+    await page.getByRole("button", { name: "Check file" }).click();
+    await expect(page.getByText(/2\s*shipments ready/)).toBeVisible();
+    await page.getByRole("button", { name: "Import 2 shipments" }).click();
+    await expect(page.getByText(/2 shipments imported/)).toBeVisible();
+  });
+
+  test("track several AWBs at once and open a shipment", async ({ page }) => {
+    const { data } = await adminDb().from("shipments").select("awb").eq("is_demo", true).not("awb", "is", null).limit(2);
+    test.skip(!data || data.length < 2, "needs demo data (npm run seed:demo)");
+    await page.goto("/track");
+    await page.getByLabel("References").fill(`${data![0]!.awb}\n${data![1]!.awb}\nNOPE00000`);
+    await page.getByRole("button", { name: "Track", exact: true }).click();
+    await expect(page.getByText("2 shipments found")).toBeVisible();
+    await expect(page.getByText(/Not found \(1\)/)).toBeVisible();
+    await page.getByRole("link", { name: data![0]!.awb! }).click();
+    await expect(page.getByRole("heading", { name: data![0]!.awb! })).toBeVisible();
+    await expect(page.getByText("Tracking history")).toBeVisible();
+  });
+
+  test("resolve an exception", async ({ page }) => {
+    await page.goto("/exceptions");
+    const first = page.locator("ul li a[href*='/exceptions?']").first();
+    test.skip((await first.count()) === 0, "no open exceptions");
+    await first.click();
+    await expect(page.getByText("Follow up on")).toBeVisible();
+    await page.getByRole("combobox", { name: "Status" }).last().selectOption("RESOLVED");
+    await page.getByRole("combobox", { name: "Resolution reason" }).selectOption({ index: 1 });
+    await page.getByRole("button", { name: "Resolve" }).click();
+    await expect(page.getByText("Exception resolved.")).toBeVisible();
+  });
+
+  test("trace a batch and export it", async ({ page }) => {
+    const i = info();
+    await page.goto(`/trace?q=E2E-${i.run}-B2&exact=1`);
+    await expect(page.getByText("By product and batch")).toBeVisible();
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name: "Excel" }).click();
+    expect((await download).suggestedFilename()).toMatch(/product-trace.*\.xlsx$/);
+  });
+
+  test("export a report", async ({ page }) => {
+    await page.goto("/reports?type=courier");
+    await expect(page.getByRole("heading", { name: "Courier performance" })).toBeVisible();
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name: "PDF" }).click();
+    expect((await download).suggestedFilename()).toMatch(/courier-performance.*\.pdf$/);
+  });
+
+  test("public tracking page works signed out and shows no personal data", async ({ browser }) => {
+    const { data } = await adminDb().from("shipments").select("public_token, awb, ship_to_phone").not("awb", "is", null).not("ship_to_phone", "is", null).limit(1).single();
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.goto(`/track/${data!.public_token}`);
+    await expect(page.getByText("Tracking number")).toBeVisible();
+    await expect(page.getByText(data!.awb!)).toBeVisible();
+    expect(await page.content()).not.toContain(data!.ship_to_phone!);
+    await ctx.close();
+  });
+
+  test("settings save", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Save tracking settings" }).click();
+    await expect(page.getByText("Tracking settings saved.")).toBeVisible();
+  });
+
+  test("every main page fits a phone screen", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const path of ["/dashboard", "/shipments", "/shipments/new", "/track", "/exceptions", "/trace", "/cod-returns", "/couriers", "/reports", "/notifications", "/settings", "/users", "/audit"]) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      expect(await fitsWidth(page), `${path} scrolls sideways on mobile`).toBe(true);
+    }
+  });
+
+  test("remove demo data (only with E2E_REMOVE_DEMO=1)", async ({ page }) => {
+    test.skip(process.env.E2E_REMOVE_DEMO !== "1", "set E2E_REMOVE_DEMO=1 to remove demo data");
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Remove demo data" }).click();
+    await page.getByRole("alertdialog").getByRole("textbox").fill("REMOVE");
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await expect(page.getByText(/Demo data removed:/)).toBeVisible({ timeout: 60_000 });
+    const { count } = await adminDb().from("shipments").select("id", { count: "exact", head: true }).eq("is_demo", true);
+    expect(count).toBe(0);
+  });
+});
+
+test.describe("Management (view only)", () => {
+  test.beforeEach(async ({ page }) => {
+    const i = info();
+    await signIn(page, i.management.email, i.password);
+  });
+
+  test("can read everything but change nothing", async ({ page }) => {
+    for (const path of ["/dashboard", "/shipments", "/track", "/exceptions", "/trace", "/cod-returns", "/reports", "/audit"]) {
+      const res = await page.goto(path);
+      expect(res?.status(), path).toBe(200);
+    }
+    await page.goto("/shipments");
+    await expect(page.getByRole("link", { name: "New shipment" })).toHaveCount(0);
+    for (const path of ["/settings", "/users", "/couriers", "/notifications", "/shipments/new"]) {
+      await page.goto(path);
+      await expect(page, path).toHaveURL(/\/dashboard/);
+    }
+    await page.goto("/exceptions");
+    const first = page.locator("ul li a[href*='/exceptions?']").first();
+    if (await first.count()) {
+      await first.click();
+      await expect(page.getByText(/View only/)).toBeVisible();
+    }
+  });
+});

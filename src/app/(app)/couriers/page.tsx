@@ -131,7 +131,7 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
                 </div>
               </div>
               <div className="grid gap-4 border-t border-slate-100 p-4 lg:grid-cols-2">
-                <div className="space-y-2 text-sm">
+                <div className="min-w-0 space-y-2 text-sm">
                   <p className="font-medium text-slate-900">Webhook URL</p>
                   <CopyField value={`${appUrl || "https://<your-app>"}/api/webhooks/${c.code}`} label="webhook URL" />
                   {WEBHOOK_NOTES[c.adapter_key] ? <p className="text-xs text-slate-500">{WEBHOOK_NOTES[c.adapter_key]}</p> : null}
@@ -155,7 +155,7 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
                   )}
                 </div>
                 {c.fields.length ? (
-                  <details className="text-sm" open={c.canBook && c.missing.length > 0}>
+                  <details className="min-w-0 text-sm" open={c.canBook && c.missing.length > 0}>
                     <summary className="cursor-pointer font-medium text-slate-900">
                       Booking settings{" "}
                       {c.missing.length ? (

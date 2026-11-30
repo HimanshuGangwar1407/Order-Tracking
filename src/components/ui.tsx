@@ -55,14 +55,6 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
   );
 }
 
-export function ComingSoon({ title, phase, children }: { title: string; phase: number; children: ReactNode }) {
-  return (
-    <div>
-      <PageHeader title={title} />
-      <EmptyState title={`Coming in Phase ${phase}`}>{children}</EmptyState>
-    </div>
-  );
-}
 
 export function DefinitionList({ items }: { items: [ReactNode, ReactNode][] }) {
   return (
