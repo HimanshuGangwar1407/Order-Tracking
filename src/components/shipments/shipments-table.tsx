@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import clsx from "clsx";
@@ -55,26 +55,44 @@ const COLUMNS: { key: ColKey; label: string; sort?: string; defaultOn: boolean }
 ];
 const STORAGE_KEY = "shipments.columns.v1";
 
+const DEFAULT_COLS = COLUMNS.filter((c) => c.defaultOn).map((c) => c.key);
+const listeners = new Set<() => void>();
+
+function readSaved(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null; // private mode etc.: defaults
+  }
+}
+
+/** Chosen columns, remembered per browser (localStorage), without a hydration mismatch. */
 function useColumns() {
-  const [cols, setCols] = useState<ColKey[]>(COLUMNS.filter((c) => c.defaultOn).map((c) => c.key));
-  useEffect(() => {
+  const saved = useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    readSaved,
+    () => null,
+  );
+  const cols = useMemo<ColKey[]>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
-      if (Array.isArray(saved)) setCols(saved.filter((k: string) => COLUMNS.some((c) => c.key === k)));
+      const parsed = JSON.parse(saved ?? "null");
+      return Array.isArray(parsed) ? parsed.filter((k: string) => COLUMNS.some((c) => c.key === k)) : DEFAULT_COLS;
     } catch {
-      /* private mode etc.: keep defaults */
+      return DEFAULT_COLS;
     }
-  }, []);
-  const toggle = (k: ColKey) =>
-    setCols((prev) => {
-      const next = prev.includes(k) ? prev.filter((x) => x !== k) : COLUMNS.map((c) => c.key).filter((x) => x === k || prev.includes(x));
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
+  }, [saved]);
+  const toggle = (k: ColKey) => {
+    const next = cols.includes(k) ? cols.filter((x) => x !== k) : COLUMNS.map((c) => c.key).filter((x) => x === k || cols.includes(x));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+    listeners.forEach((l) => l());
+  };
   return { cols, toggle };
 }
 
