@@ -77,7 +77,11 @@ async function main() {
   for (const v of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY"]) {
     if (!process.env[v]) throw new Error(`Missing ${v} in .env.local`);
   }
-  const extra = process.argv.slice(2).filter((a) => a.startsWith("/"));
+  // Git Bash on Windows rewrites "/path" arguments to "C:/Program Files/Git/path": undo that.
+  const extra = process.argv
+    .slice(2)
+    .map((a) => a.replace(/^[A-Za-z]:/Program Files/Git(?=/)/, ""))
+    .filter((a) => a.startsWith("/"));
   const adminCookie = await cookieFor(await createUser("admin"));
   const mgmtCookie = await cookieFor(await createUser("management"));
 

@@ -191,11 +191,11 @@ To-do (tick each module once it is committed):
   - Users: invite, roles, deactivate
   - audit log viewer
 - [x] **M3 Demo seed:** `npm run seed:demo`, with is_demo set on every demo row
-- [ ] **M4 Shipments:**
+- [x] **M4 Shipments:**
   - list: search, filters, sorting, column choice, bulk actions
   - create, edit, cancel, book with the courier, label, share link
   - import from CSV/.xlsx with a template and an error report
-- [ ] **M5 Shipment detail:** EDD vs actual, timeline with raw status, map, POD, COD, notes, activity
+- [x] **M5 Shipment detail:** EDD vs actual, timeline with raw status, map, POD, COD, notes, activity
 - [ ] **M6 Tracking:** Track page for many AWBs at once, and the public `/track/[id]` page
 - [ ] **M7 Exceptions:** engine (cron) and queue
 - [ ] **M8 Product trace:** search and export
