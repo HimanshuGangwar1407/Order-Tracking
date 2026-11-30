@@ -51,6 +51,7 @@ export async function pollDueShipments(db: Db, options: PollOptions = {}): Promi
     .from("shipments")
     .select("id, courier:couriers!inner(code, adapter_key, is_enabled)")
     .not("awb", "is", null)
+    .eq("is_demo", false) // demo AWBs are made up: never ask a real courier about them
     .not("current_status", "in", FINAL)
     .or(`next_poll_at.is.null,next_poll_at.lte.${now.toISOString()}`)
     .eq("courier.is_enabled", true)

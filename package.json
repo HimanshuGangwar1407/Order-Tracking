@@ -15,12 +15,13 @@
     "db:new": "supabase migration new",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/supabase.mjs push",
     "db:types": "node --env-file-if-exists=.env.local scripts/supabase.mjs types",
-    "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
+    "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed-demo.ts",
     "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke.ts",
     "admin:create": "tsx --env-file-if-exists=.env.local scripts/create-admin.ts",
     "cron:poll": "node --env-file-if-exists=.env.local scripts/cron.mjs poll-tracking",
     "cron:sync-shipway": "node --env-file-if-exists=.env.local scripts/cron.mjs sync-shipway-orders",
-    "check:pages": "tsx --env-file-if-exists=.env.local scripts/check-pages.ts"
+    "check:pages": "tsx --env-file-if-exists=.env.local scripts/check-pages.ts",
+    "seed:demo": "tsx --env-file-if-exists=.env.local scripts/seed-demo.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

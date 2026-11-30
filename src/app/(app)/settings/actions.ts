@@ -169,8 +169,18 @@ export async function removeDemoDataAction(): Promise<ActionResult> {
   const who = await admin();
   if (isResult(who)) return who;
   const db = await supabaseServer();
+  const system = supabaseAdmin();
+  // Files of demo PODs/labels, removed from Storage once the rows are gone.
+  const [{ data: pods }, { data: labels }] = await Promise.all([
+    system.from("proof_of_delivery").select("signature_path, photo_path, shipment:shipments!inner(is_demo)").eq("shipment.is_demo", true),
+    system.from("shipments").select("label_path").eq("is_demo", true).not("label_path", "is", null),
+  ]);
   const { data, error } = await db.rpc("remove_demo_data");
   if (error) return { ok: false, message: `Removing demo data failed: ${error.message}` };
+  const podFiles = (pods ?? []).flatMap((p) => [p.signature_path, p.photo_path]).filter((p): p is string => Boolean(p));
+  const labelFiles = (labels ?? []).map((l) => l.label_path).filter((p): p is string => Boolean(p));
+  for (let i = 0; i < podFiles.length; i += 100) await system.storage.from("pods").remove(podFiles.slice(i, i + 100));
+  for (let i = 0; i < labelFiles.length; i += 100) await system.storage.from("labels").remove(labelFiles.slice(i, i + 100));
   const r = (data ?? {}) as { shipments?: number; customers?: number; products?: number };
   revalidatePath("/", "layout");
   return {

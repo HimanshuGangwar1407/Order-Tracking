@@ -42,10 +42,12 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
 ## Supabase project in use
 - Project **"Order Tracking"** (ref `aancqrgndnnvvwardljn`, region ap-south-1, org "Amorvet").
   It is labelled *production* in Supabase and is shared by local dev and the live site.
-  **Demo data was deleted on 2026-11-30** at the user's request: the only account is the user's
-  admin; couriers are Delhivery and Ekart, both on their real adapters (migrations
-  `20261130000002` and `20261130000001`). No simulated couriers remain. **Do not run `npm run db:seed` against it** (it would re-create
-  the sample data). `npm run smoke` creates and deletes its own temporary users/shipment.
+  Couriers: Delhivery, Ekart and Shipway, all on their real adapters. **Demo data** comes only
+  from `npm run seed:demo` (all rows `is_demo = true`; ~300 shipments on the three real
+  courier rows with made-up AWBs). Demo shipments are never polled or refreshed against a courier
+  API, never matched by webhooks and never notified. Remove them in Settings → "Remove demo data"
+  (or `npm run seed:demo -- --reset` to reload). `npm run smoke` and `npm run check:pages`
+  create and delete their own temporary users/shipments.
 - **pg_cron polling is LIVE** since 2026-11-30: job `poll-tracking` (every 15 min) calls
   `invoke_cron_route`, which POSTs to Vault `app_url` (= https://ordertracking-phi.vercel.app)
   with Vault `cron_secret` (= `CRON_SECRET`). Responses: `net._http_response`. If `CRON_SECRET`
@@ -97,7 +99,8 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
 | `npm run db:new -- <name>` | New migration file in `supabase/migrations/` |
 | `npm run db:migrate` | Apply pending migrations to the linked project |
 | `npm run db:types` | Regenerate `src/lib/supabase/database.types.ts` from the linked project (run after every migration) |
-| `npm run db:seed` | Demo users, couriers, products, customers, ~160 shipments with history (dev only; idempotent) |
+| `npm run seed:demo` (= `db:seed`) | Load ~300 demo shipments (is_demo) with timelines, PODs, COD, RTO, exceptions; `-- --reset` reloads. Refuses if demo data is already loaded |
+| `npm run check:pages` | Open every page as a temporary Admin and Management user (needs a running app; `BASE_URL`) |
 | `npm run admin:create` | Create/promote an admin from `ADMIN_EMAIL` + `ADMIN_PASSWORD` in `.env.local` (remove the password afterwards) |
 | `npm run smoke` | End-to-end check against the real project + running app (`npm run dev` first): creates temporary per-role users + a shipment, checks RLS, Delhivery refresh, Ekart test connection (read-only; also tracks `EKART_SMOKE_TRACKING_ID` if set), cron/webhook routes and pages, then deletes everything it created |
 | `npm run cron:poll` | POST `/api/cron/poll-tracking` locally with the `CRON_SECRET` header (`BASE_URL` to target another host) |
@@ -187,7 +190,7 @@ To-do (tick each module once it is committed):
   - Settings: company profile, logo, SLA rules, thresholds, time zone, demo removal
   - Users: invite, roles, deactivate
   - audit log viewer
-- [ ] **M3 Demo seed:** `npm run seed:demo`, with is_demo set on every demo row
+- [x] **M3 Demo seed:** `npm run seed:demo`, with is_demo set on every demo row
 - [ ] **M4 Shipments:**
   - list: search, filters, sorting, column choice, bulk actions
   - create, edit, cancel, book with the courier, label, share link

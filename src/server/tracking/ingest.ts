@@ -28,6 +28,14 @@ async function pollingInterval(db: Db): Promise<number> {
   return intervalCache.minutes;
 }
 
+/** Demo shipments have made-up AWBs: their tracking is never fetched from a real courier. */
+export class DemoShipmentError extends Error {
+  constructor() {
+    super("This is a demo shipment: its tracking is sample data and isn't fetched from the courier.");
+    this.name = "DemoShipmentError";
+  }
+}
+
 export interface IngestOutcome {
   received: number;
   inserted: number;
@@ -107,7 +115,7 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
   const { data: shipment, error } = await db
     .from("shipments")
     .select(
-      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_name, ship_to_city, ship_to_country, poll_error_count, courier:couriers(id, code, adapter_key, is_enabled, settings)",
+      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_name, ship_to_city, ship_to_country, poll_error_count, is_demo, courier:couriers(id, code, adapter_key, is_enabled, settings)",
     )
     .eq("id", shipmentId)
     .single();
@@ -115,6 +123,7 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
   const courier = shipment.courier;
   if (!courier) throw new Error("Shipment has no courier assigned");
   if (!shipment.awb) throw new Error("Shipment has no AWB yet");
+  if (shipment.is_demo) throw new DemoShipmentError();
 
   // A courier counts as enabled only when switched on AND its env variables are present.
   if (!courier.is_enabled) throw new CourierNotConfigured(courier.code, `Courier "${courier.code}" is disabled`);

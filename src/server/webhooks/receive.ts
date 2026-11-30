@@ -108,6 +108,7 @@ export async function receiveWebhook(
         .select("id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_city, ship_to_country")
         .eq("courier_id", courier.id)
         .eq("awb", update.awb)
+        .eq("is_demo", false)
         .maybeSingle();
       if (!shipment) continue; // not one of ours (or not imported yet)
       await ingestTrackingResult(db, shipment, courier.adapter_key, { events: update.events }, "WEBHOOK");
