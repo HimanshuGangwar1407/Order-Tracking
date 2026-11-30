@@ -41,9 +41,11 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
 
 ## Supabase project in use
 - Project **"Order Tracking"** (ref `aancqrgndnnvvwardljn`, region ap-south-1, org "Amorvet").
-  It is labelled *production* in Supabase but is **currently used for development** with demo
-  data (users `*@example.com`, orders `DEMO-*`). Remove demo data / create a separate dev
-  project before go-live (Phase 7 checklist).
+  It is labelled *production* in Supabase and is shared by local dev and the live site.
+  **Demo data was deleted on 2026-11-30** at the user's request: the only account is the user's
+  admin, the only courier is Delhivery. **Do not run `npm run db:seed` against it** (it would
+  re-create the sample data); `npm run smoke` still expects the sample logins and must be
+  reworked to create and clean up its own test data.
 - The CLI is authenticated via `npx supabase login` on this machine and the folder is linked.
 - The CLI asks for consent before changing this project; agents must pass `--yes` only after
   the user has approved the change, and use `--read-only` for inspection queries.
@@ -85,6 +87,7 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
 | `npm run db:migrate` | Apply pending migrations to the linked project |
 | `npm run db:types` | Regenerate `src/lib/supabase/database.types.ts` from the linked project (run after every migration) |
 | `npm run db:seed` | Demo users, couriers, products, customers, ~160 shipments with history (dev only; idempotent) |
+| `npm run admin:create` | Create/promote an admin from `ADMIN_EMAIL` + `ADMIN_PASSWORD` in `.env.local` (remove the password afterwards) |
 | `npm run smoke` | End-to-end check against the real project + running app (`npm run dev` first): per-role sign-in, RLS, pages |
 | `npm run cron:poll` etc. | *(Phase 2)* call a cron route locally with the `CRON_SECRET` header |
 

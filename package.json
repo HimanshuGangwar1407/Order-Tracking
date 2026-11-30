@@ -16,7 +16,8 @@
     "db:migrate": "node --env-file-if-exists=.env.local scripts/supabase.mjs push",
     "db:types": "node --env-file-if-exists=.env.local scripts/supabase.mjs types",
     "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
-    "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke.ts"
+    "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke.ts",
+    "admin:create": "tsx --env-file-if-exists=.env.local scripts/create-admin.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
