@@ -206,7 +206,7 @@ To-do (tick each module once it is committed):
   - email through Resend
   - SMS and WhatsApp interfaces
 - [x] **M12 COD & Returns**
-- [ ] **M13 Dashboard:** date ranges, charts, Realtime
+- [x] **M13 Dashboard:** date ranges, charts, Realtime
 - [ ] **M14 Finish:** loading and error states, responsive check, docs (README, ARCHITECTURE), full test pass
 
 Notes:
