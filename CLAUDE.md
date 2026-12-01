@@ -48,8 +48,8 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
   API, never matched by webhooks and never notified. Remove them in Settings → "Remove demo data"
   (or `npm run seed:demo -- --reset` to reload). `npm run smoke` and `npm run check:pages`
   create and delete their own temporary users/shipments.
-- **pg_cron jobs** (all call `invoke_cron_route`): `poll-tracking` (*/15), `sync-shipway-orders`
-  (:07/:22/:37/:52), `scan-exceptions` (*/30), `send-notifications` (*/5), `run-reports` (hourly :05).
+- **pg_cron jobs** (all call `invoke_cron_route`): `poll-tracking` (*/15), `import-shipments`
+  (:07/:22/:37/:52; replaced `sync-shipway-orders` on 2026-12-01), `scan-exceptions` (*/30), `send-notifications` (*/5), `run-reports` (hourly :05).
 - **pg_cron polling is LIVE** since 2026-11-30: job `poll-tracking` (every 15 min) calls
   `invoke_cron_route`, which POSTs to Vault `app_url` (= https://ordertracking-phi.vercel.app)
   with Vault `cron_secret` (= `CRON_SECRET`). Responses: `net._http_response`. If `CRON_SECRET`
@@ -106,7 +106,7 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
 | `npm run admin:create` | Create/promote an admin from `ADMIN_EMAIL` + `ADMIN_PASSWORD` in `.env.local` (remove the password afterwards) |
 | `npm run smoke` | End-to-end check against the real project + running app (`npm run dev` first): creates temporary per-role users + a shipment, checks RLS, Delhivery refresh, Ekart test connection (read-only; also tracks `EKART_SMOKE_TRACKING_ID` if set), cron/webhook routes and pages, then deletes everything it created |
 | `npm run cron:poll` | POST `/api/cron/poll-tracking` locally with the `CRON_SECRET` header (`BASE_URL` to target another host) |
-| `npm run cron:sync-shipway` | POST `/api/cron/sync-shipway-orders` (import new Shipway orders as shipments) the same way |
+| `npm run cron:import` (alias `cron:sync-shipway`) | POST `/api/cron/import-shipments` (Shipway listing + Ekart webhook discoveries) the same way |
 | `npm run cron:exceptions` / `cron:notifications` / `cron:reports` | Run the exception scan / notification sender / scheduled reports the same way |
 | `npm run e2e` | Playwright click-through as Admin + Management against a running app (`BASE_URL`); temporary users and E2E-* rows are cleaned up; `E2E_REMOVE_DEMO=1` also tests Remove demo data |
 
@@ -220,8 +220,8 @@ Notes:
   the production build. Demo data was removed again after the test; reload with `npm run seed:demo`.
 - **Shipway (2026-12-01):** `.env.local` now has the user's own `SHIPWAY_USERNAME` (account email) +
   `SHIPWAY_PASSWORD` (License Key; login is by OTP, the API never uses a login password). The old
-  `SHIPWAY_API_TOKEN` was Shipway's public docs sample and is refused by the adapter. Vercel still holds
-  the sample token until the user approves replacing it. First real import: 304 orders (19 Oct to
+  `SHIPWAY_API_TOKEN` was Shipway's public docs sample and is refused by the adapter. Vercel Production +
+  Preview have the same USERNAME/PASSWORD (sensitive) since 2026-12-01; the sample token was removed. First real import: 304 orders (19 Oct to
   1 Dec), matched Shipway one-to-one; Shipway's Tracking API returns word statuses ("DELIVERED"),
   mapped in `shipway/status-map.ts`.
 - **Open (needs the user):** Booking settings per courier (Couriers page) are needed before API bookings.
