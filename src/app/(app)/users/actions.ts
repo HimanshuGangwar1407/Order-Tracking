@@ -50,6 +50,58 @@ export async function inviteUserAction(_prev: ActionResult | null, form: FormDat
   return { ok: true, message: `Invitation sent to ${email}. They choose a password from the link in the email.` };
 }
 
+/**
+ * Passwords are set by admins only: never emailed, stored or logged by the app (Supabase Auth
+ * keeps only a hash), and never written to the audit log. The admin shares them privately.
+ */
+const passwordSchema = z
+  .string()
+  .min(8, "The password needs at least 8 characters")
+  .max(72, "The password can have at most 72 characters")
+  .refine((v) => v.trim() === v, "The password can't start or end with a space");
+
+const createSchema = inviteSchema.extend({ password: passwordSchema });
+
+export async function createUserAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const who = await admin();
+  if (isResult(who)) return who;
+  const parsed = createSchema.safeParse({ email: form.get("email"), full_name: form.get("full_name"), role: form.get("role"), password: form.get("password") });
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]!.message };
+  const { email, full_name, role, password } = parsed.data;
+
+  const system = supabaseAdmin();
+  const { data, error } = await system.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true, // no confirmation email: the admin vouches for the address
+    user_metadata: { full_name },
+    app_metadata: { role },
+  });
+  if (error || !data.user) {
+    const msg = /already been registered|already exists/i.test(error?.message ?? "") ? "A user with this email already exists." : error?.message;
+    return { ok: false, message: `Couldn't add the user: ${msg ?? "unknown error"}` };
+  }
+  await system.from("profiles").update({ role, is_active: true, full_name }).eq("id", data.user.id);
+  await audit(system, { actorId: who.id, action: "user.create", entity: "profiles", entityId: data.user.id, meta: { email, role, method: "password set by admin" } });
+  revalidatePath("/users");
+  return { ok: true, message: `${email} can now sign in with the password you set. Share it with them privately.` };
+}
+
+export async function setPasswordAction(userId: string, password: string): Promise<ActionResult> {
+  const who = await admin();
+  if (isResult(who)) return who;
+  if (!z.uuid().safeParse(userId).success) return { ok: false, message: "Invalid request." };
+  const parsed = passwordSchema.safeParse(password);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]!.message };
+
+  const system = supabaseAdmin();
+  // email_confirm: an invited user who never opened the link can sign in with this password too.
+  const { error } = await system.auth.admin.updateUserById(userId, { password: parsed.data, email_confirm: true });
+  if (error) return { ok: false, message: `Couldn't set the password: ${error.message}` };
+  await audit(system, { actorId: who.id, action: "user.password_set", entity: "profiles", entityId: userId });
+  return { ok: true, message: userId === who.id ? "Your password was changed." : "New password set. Share it with the user privately; their old password no longer works." };
+}
+
 async function activeAdmins(): Promise<string[]> {
   const { data } = await supabaseAdmin().from("profiles").select("id").eq("role", "admin").eq("is_active", true);
   return (data ?? []).map((p) => p.id);

@@ -2,40 +2,21 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
-import { requestPasswordReset, signIn, type LoginState } from "./actions";
+import { signIn, type LoginState } from "./actions";
 import { buttonClasses, inputClasses } from "@/components/ui";
 
 export function LoginForm({ next, resetMode }: { next?: string; resetMode?: boolean }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(signIn, {});
-  const [resetState, resetAction, resetting] = useActionState<LoginState, FormData>(requestPasswordReset, {});
 
   if (resetMode) {
+    // Passwords are set and reset by administrators only (Users page); no self-service reset email.
     return (
-      <form action={resetAction} className="space-y-4">
-        <p className="text-sm text-slate-600">Enter your email and we&apos;ll send you a link to set a new password.</p>
-        <div>
-          <label htmlFor="email" className="mb-1 block text-sm font-medium text-slate-700">
-            Email
-          </label>
-          <input id="email" name="email" type="email" autoComplete="email" required className={inputClasses} />
-        </div>
-        {resetState.error ? (
-          <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-            {resetState.error}
-          </p>
-        ) : null}
-        {resetState.message ? (
-          <p role="status" className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
-            {resetState.message}
-          </p>
-        ) : null}
-        <button type="submit" disabled={resetting} className={`${buttonClasses.primary} w-full`}>
-          {resetting ? "Sending…" : "Send reset link"}
-        </button>
-        <Link href="/login" className="block text-center text-sm text-slate-600 hover:text-slate-900">
+      <div className="space-y-4 text-sm">
+        <p className="text-slate-700">Forgot your password? Ask an administrator of this app: they can set a new one for you on the Users page.</p>
+        <Link href="/login" className="block text-center text-slate-600 hover:text-slate-900">
           Back to sign in
         </Link>
-      </form>
+      </div>
     );
   }
 

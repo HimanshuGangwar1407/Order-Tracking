@@ -57,11 +57,7 @@ export function AcceptForm() {
       <div className="space-y-3 text-sm">
         <p className="text-red-700">{error ?? "This link has expired or was already used."}</p>
         <p className="text-slate-600">
-          Ask an administrator to send a new invite, or use{" "}
-          <a className="text-brand underline" href="/login?reset=1">
-            Forgot password
-          </a>
-          .
+          Ask an administrator to send a new invite or to set a password for you.
         </p>
       </div>
     );

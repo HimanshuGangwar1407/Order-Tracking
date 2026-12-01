@@ -5,7 +5,7 @@ import { ROLE_LABELS, ROLES } from "@/lib/permissions";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requirePagePermission } from "@/server/auth/session";
 import { getAppSettings } from "@/server/settings";
-import { InviteForm, UserRow, type UserView } from "./users-ui";
+import { AddUserForm, InviteForm, UserRow, type UserView } from "./users-ui";
 
 export const metadata: Metadata = { title: "Users" };
 
@@ -20,7 +20,8 @@ export default async function UsersPage() {
   const authById = new Map((auth?.users ?? []).map((u) => [u.id, u]));
   const users: UserView[] = (profiles ?? []).map((p) => {
     const a = authById.get(p.id);
-    const invited = !a?.last_sign_in_at;
+    // "Invited": sent an email invite and hasn't accepted it. Users an admin gave a password are Active.
+    const invited = !a?.last_sign_in_at && Boolean(a?.invited_at) && !a?.email_confirmed_at;
     return {
       id: p.id,
       email: p.email,
@@ -35,10 +36,19 @@ export default async function UsersPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Users" description="Invite colleagues, set their role and deactivate accounts. Sign-up is closed: only invited users can sign in." />
+      <PageHeader
+        title="Users"
+        description="Add colleagues, set their role and password, and deactivate accounts. Sign-up is closed, and only admins set or reset passwords."
+      />
 
-      <Card title="Invite a user">
-        <InviteForm />
+      <Card title="Add a user">
+        <AddUserForm />
+        <details className="mt-4 text-sm">
+          <summary className="cursor-pointer text-slate-600 hover:text-slate-900">Or send an email invite (they choose their own password)</summary>
+          <div className="mt-3">
+            <InviteForm />
+          </div>
+        </details>
       </Card>
 
       <Card title={`Team (${users.length})`}>
