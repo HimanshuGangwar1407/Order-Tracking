@@ -211,8 +211,17 @@ To-do (tick each module once it is committed):
   - SMS and WhatsApp interfaces
 - [x] **M12 COD & Returns**
 - [x] **M13 Dashboard:** date ranges, charts, Realtime
-- [ ] **M14 Finish:** loading and error states, responsive check, docs (README, ARCHITECTURE), full test pass
+- [x] **M14 Finish:** loading and error states, responsive check, docs (README, ARCHITECTURE), full test pass
 
 Notes:
 - **Booking via courier APIs:** built from the official docs and unit-tested with the doc samples. It was not run live, because a real booking creates a real pickup.
+- **Done 2026-12-01:** all modules built; full pass green: `npm run check` (216 tests), `npm run build`,
+  `npm run check:pages`, `npm run smoke` and `npm run e2e` (12 browser tests incl. Remove demo data) against
+  the production build. Demo data was removed again after the test; reload with `npm run seed:demo`.
+- **Open (needs the user):** the Shipway token in `.env.local` equals the sample token printed in Shipway's
+  public API docs (a test account with one 2022 order), not the user's own account. Replace
+  `SHIPWAY_API_TOKEN` (base64 of "<email>:<License Key>" from Shipway → Profile → Manage profile) in
+  `.env.local` and Vercel. Booking settings per courier (Couriers page) are needed before API bookings.
+  `RESEND_API_KEY` / `EMAIL_FROM` for email. Merge this branch to main to make the new cron routes live
+  (the pg_cron jobs already call them; until then they get 404s).
 - **Company name:** set in Settings. The user's request left it as the placeholder "[Company name]".

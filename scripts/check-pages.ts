@@ -71,7 +71,12 @@ async function cookieFor(email: string): Promise<string> {
 
 async function open(path: string, cookie: string) {
   const res = await fetch(`${BASE}${path}`, { headers: { cookie }, redirect: "manual" });
-  return { status: res.status, location: res.headers.get("location") ?? "", html: res.status === 200 ? await res.text() : "" };
+  const html = res.status === 200 ? await res.text() : "";
+  // Pages stream (they have a loading state), so a server redirect can arrive as a 200 with a
+  // refresh meta tag instead of a 307: treat both as a redirect.
+  const streamed = html.match(/http-equiv="refresh" content="\d+;\s*url=([^"]+)"/i);
+  if (streamed) return { status: 307, location: streamed[1]!.replace(/&amp;/g, "&"), html: "" };
+  return { status: res.status, location: res.headers.get("location") ?? "", html };
 }
 
 function visible(html: string): string {
