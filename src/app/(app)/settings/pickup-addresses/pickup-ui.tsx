@@ -19,7 +19,7 @@ export interface AddressView {
   postal_code: string;
   gstin: string | null;
   is_default: boolean;
-  registrations: Record<string, { ref?: string; test?: boolean; how?: string } | undefined>;
+  registrations: Record<string, { ref?: string; how?: string } | undefined>;
 }
 export interface CourierView {
   id: string;
@@ -81,7 +81,7 @@ export function AddressForm({ address, onDone }: { address?: AddressView; onDone
   );
 }
 
-export function AddressCard({ address, couriers, testMode }: { address: AddressView; couriers: CourierView[]; testMode: boolean }) {
+export function AddressCard({ address, couriers }: { address: AddressView; couriers: CourierView[] }) {
   const [editing, setEditing] = useState(false);
   const [pending, start] = useTransition();
   const [result, setResult] = useState<ActionResult | null>(null);
@@ -130,7 +130,7 @@ export function AddressCard({ address, couriers, testMode }: { address: AddressV
       <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
         <p className="text-xs font-medium text-slate-500">Registered with</p>
         {couriers.map((c) => (
-          <Registration key={c.id} address={a} courier={c} testMode={testMode} />
+          <Registration key={c.id} address={a} courier={c} />
         ))}
       </div>
       {result ? <div className="mt-2"><ResultMessage result={result} /></div> : null}
@@ -138,7 +138,7 @@ export function AddressCard({ address, couriers, testMode }: { address: AddressV
   );
 }
 
-function Registration({ address, courier, testMode }: { address: AddressView; courier: CourierView; testMode: boolean }) {
+function Registration({ address, courier }: { address: AddressView; courier: CourierView }) {
   const reg = address.registrations?.[courier.adapterKey];
   const [pending, start] = useTransition();
   const [result, setResult] = useState<ActionResult | null>(null);
@@ -156,9 +156,7 @@ function Registration({ address, courier, testMode }: { address: AddressView; co
         <span>
           <strong className="text-slate-900">{courier.name}:</strong>{" "}
           {reg?.ref ? (
-            <span className={clsx(reg.test ? "text-amber-700" : "text-green-700")}>
-              {reg.test ? "test registration" : "registered"} as “{reg.ref}”
-            </span>
+            <span className="text-green-700">registered as “{reg.ref}”</span>
           ) : (
             <span className="text-slate-500">not registered</span>
           )}
@@ -173,10 +171,10 @@ function Registration({ address, courier, testMode }: { address: AddressView; co
               disabled={pending}
               className="text-brand hover:underline"
               onClick={() => {
-                if (testMode || window.confirm(`Create this pickup address in your ${courier.name} account?`)) run(() => registerAction(address.id, courier.id));
+                if (window.confirm(`Create this pickup address in your ${courier.name} account?`)) run(() => registerAction(address.id, courier.id));
               }}
             >
-              {pending ? "Working…" : testMode ? "Register (test)" : "Register with " + courier.name}
+              {pending ? "Working…" : "Register with " + courier.name}
             </button>
           ) : null}
         </span>

@@ -20,11 +20,6 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("Send a Parcel tables", () => {
-  it("test mode is on by default (bookings cost money: off only on purpose)", async () => {
-    const r = await db.query<{ test_mode: boolean }>(`select test_mode from public.app_settings`);
-    expect(r.rows[0]!.test_mode).toBe(true);
-  });
-
   it("pickup addresses: admin writes, everyone on staff reads; one default; PIN and GSTIN checked", async () => {
     await asUser(db, admin, () => db.query(address("Roorkee WH")));
     await expect(asUser(db, dispatch, () => db.query(address("By dispatch")))).rejects.toThrow(/row-level security/);
@@ -57,11 +52,18 @@ describe("Send a Parcel tables", () => {
   it("shipments carry the booking details", async () => {
     const courier = (await db.query<{ id: string }>(`select id from public.couriers where code = 'ekart'`)).rows[0]!.id;
     const pa = (await db.query<{ id: string }>(`select id from public.pickup_addresses where name = 'Roorkee WH'`)).rows[0]!.id;
-    const s = await db.query<{ boxes: number; is_test: boolean }>(
-      `insert into public.shipments (order_no, ship_to_country, courier_id, pickup_address_id, booking_price, booked_at, is_test, pickup_status) values ('SP-1', 'IN', $1, $2, 106.2, now(), true, 'REQUESTED') returning boxes, is_test`,
+    const s = await db.query<{ boxes: number; pickup_status: string }>(
+      `insert into public.shipments (order_no, ship_to_country, courier_id, pickup_address_id, booking_price, booked_at, pickup_status) values ('SP-1', 'IN', $1, $2, 106.2, now(), 'REQUESTED') returning boxes, pickup_status`,
       [courier, pa],
     );
-    expect(s.rows[0]).toEqual({ boxes: 1, is_test: true });
+    expect(s.rows[0]).toEqual({ boxes: 1, pickup_status: "REQUESTED" });
     await expect(db.query(`update public.shipments set pickup_status = 'MAYBE' where order_no = 'SP-1'`)).rejects.toThrow(/pickup_status/);
+  });
+});
+
+describe("no test mode", () => {
+  it("the test-mode setting and flag are gone", async () => {
+    const cols = await db.query<{ table_name: string; column_name: string }>(`select table_name, column_name from information_schema.columns where (table_name = 'app_settings' and column_name = 'test_mode') or (table_name = 'shipments' and column_name = 'is_test')`);
+    expect(cols.rows).toEqual([]);
   });
 });

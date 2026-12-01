@@ -21,7 +21,7 @@ interface Row {
 const inr = (n: number) => formatMoney(n, "INR");
 const receiver = (p: Record<string, unknown>) => p.receiver as { name: string; city: string; postal_code: string };
 
-export function BulkBooking({ addresses, couriers, testMode, template }: { addresses: { id: string; name: string; is_default: boolean }[]; couriers: { id: string; name: string }[]; testMode: boolean; template: string }) {
+export function BulkBooking({ addresses, couriers, template }: { addresses: { id: string; name: string; is_default: boolean }[]; couriers: { id: string; name: string }[]; template: string }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [pickup, setPickup] = useState(addresses.find((a) => a.is_default)?.id ?? addresses[0]?.id ?? "");
   const [rule, setRule] = useState<"cheapest" | "fastest" | "preferred">("cheapest");
@@ -84,7 +84,6 @@ export function BulkBooking({ addresses, couriers, testMode, template }: { addre
   const ids = booked.map((r) => r.booked!.shipmentId).join(",");
   return (
     <div className="space-y-5">
-      {testMode ? <div className="rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">TEST MODE: nothing is booked for real.</div> : null}
       <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
         <label className="text-sm">
           <span className="mb-1 block font-medium text-slate-700">Pickup address</span>
@@ -204,10 +203,10 @@ export function BulkBooking({ addresses, couriers, testMode, template }: { addre
         <div role="alertdialog" aria-modal="true" aria-labelledby="bulk-confirm" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-5 shadow-xl">
             <h2 id="bulk-confirm" className="text-lg font-semibold">
-              Book {toBook.length} {testMode ? "TEST " : ""}parcel{toBook.length === 1 ? "" : "s"}?
+              Book {toBook.length} parcel{toBook.length === 1 ? "" : "s"}?
             </h2>
-            <p className={clsx("rounded-lg px-3 py-2 text-sm font-medium", testMode ? "bg-amber-50 text-amber-900" : "bg-red-50 text-red-800")}>
-              {testMode ? "TEST MODE: no real bookings, nothing is charged." : `Real bookings: about ${inr(total)} in total will be charged by the couriers.`}
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+              {`Real bookings: about ${inr(total)} in total will be charged by the couriers.`}
             </p>
             <ul className="max-h-40 space-y-0.5 overflow-auto text-sm">
               {Object.entries(toBook.reduce<Record<string, { n: number; amount: number }>>((acc, r) => {
@@ -225,7 +224,7 @@ export function BulkBooking({ addresses, couriers, testMode, template }: { addre
                 Cancel
               </button>
               <button type="button" onClick={bookAll} className={buttonClasses.primary}>
-                {testMode ? "Book test parcels" : "Book all"}
+                Book all
               </button>
             </div>
           </div>

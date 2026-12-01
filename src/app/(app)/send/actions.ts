@@ -8,7 +8,6 @@ import { audit } from "@/server/audit/audit";
 import { ForbiddenError, requirePermission, requireUser } from "@/server/auth/session";
 import { getAppSettings } from "@/server/settings";
 import { bookParcel, parcelSchema, type BookOutcome } from "@/server/shipping/book";
-import { isTestMode } from "@/server/shipping/mode";
 import { generateManifest, schedulePickup, type OpResult } from "@/server/shipping/operations";
 import { getQuotes, lookupPin, type QuoteResult } from "@/server/shipping/quotes";
 import type { QuoteRow } from "@/server/shipping/rank";
@@ -106,14 +105,14 @@ export async function bookAction(parcelInput: unknown, quoteInput: unknown): Pro
   const quote = quoteSchema.safeParse(quoteInput);
   if (!quote.success) return { ok: false, message: "That quote is no longer valid: get rates again." };
   const system = supabaseAdmin();
-  const [settings, testMode] = await Promise.all([getAppSettings(), isTestMode(system)]);
-  const res = await bookParcel(system, parcel.data, quote.data as QuoteRow, { userId: user.id, companyName: settings.companyName, testMode });
+  const settings = await getAppSettings();
+  const res = await bookParcel(system, parcel.data, quote.data as QuoteRow, { userId: user.id, companyName: settings.companyName });
   await audit(system, {
     actorId: user.id,
     action: res.ok ? "shipment.book" : "shipment.book_failed",
     entity: "shipments",
     entityId: res.shipmentId ?? null,
-    meta: { courier: quote.data.courierName, service: quote.data.service, amount: quote.data.amount, quote_source: quote.data.source, awb: res.awb ?? null, test: testMode, error: res.ok ? null : res.message.slice(0, 300) },
+    meta: { courier: quote.data.courierName, service: quote.data.service, amount: quote.data.amount, quote_source: quote.data.source, awb: res.awb ?? null, error: res.ok ? null : res.message.slice(0, 300) },
   });
   if (res.ok) {
     revalidatePath("/shipments");
@@ -142,7 +141,6 @@ export async function schedulePickupAction(ids: string[], when: unknown): Promis
   if (!w.success) return { ok: false, message: w.error.issues[0]!.message };
   if (!z.array(z.uuid()).min(1).max(100).safeParse(ids).success) return { ok: false, message: "Choose shipments." };
   const system = supabaseAdmin();
-  // Test or real is decided per shipment (booked in test mode or not), not by the current setting.
   const res = await schedulePickup(system, ids, w.data);
   await audit(system, { actorId: user.id, action: "pickup.schedule", entity: "shipments", entityId: ids.length === 1 ? ids[0]! : null, meta: { shipments: ids.length, ...w.data, ok: res.ok, ref: res.ref ?? null, message: res.message.slice(0, 300) } });
   revalidatePath("/shipments");

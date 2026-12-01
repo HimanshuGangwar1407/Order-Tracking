@@ -5,7 +5,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { requirePagePermission } from "@/server/auth/session";
 import { getAppSettings } from "@/server/settings";
 import Link from "next/link";
-import { BookingForm, CompanyForm, DemoDataCard, LogoForm, SlaRules, TrackingForm } from "./settings-forms";
+import { CompanyForm, DemoDataCard, LogoForm, SlaRules, TrackingForm } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -44,9 +44,8 @@ export default async function SettingsPage() {
             <TrackingForm settings={settings} timezones={timezones} />
           </Card>
 
-          <Card title="Booking (Send a Parcel)">
-            <BookingForm testMode={settings.testMode} />
-            <p className="mt-4 border-t border-slate-100 pt-3 text-sm">
+          <Card title="Send a Parcel">
+            <p className="text-sm">
               <Link href="/settings/pickup-addresses" className="text-brand underline">
                 Pickup addresses
               </Link>{" "}

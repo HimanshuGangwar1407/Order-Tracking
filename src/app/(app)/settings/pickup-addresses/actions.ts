@@ -82,8 +82,8 @@ export async function registerAction(addressId: string, courierId: string): Prom
   if (!z.uuid().safeParse(addressId).success || !z.uuid().safeParse(courierId).success) return { ok: false, message: "Invalid request." };
   const system = supabaseAdmin();
   const settings = await getAppSettings();
-  const res = await registerPickupAddress(system, addressId, courierId, { testMode: settings.testMode, companyName: settings.companyName });
-  await audit(system, { actorId: user.id, action: "pickup_address.register", entity: "pickup_addresses", entityId: addressId, meta: { courier: courierId, ok: res.ok, test: settings.testMode } });
+  const res = await registerPickupAddress(system, addressId, courierId, { companyName: settings.companyName });
+  await audit(system, { actorId: user.id, action: "pickup_address.register", entity: "pickup_addresses", entityId: addressId, meta: { courier: courierId, ok: res.ok } });
   revalidatePath("/settings/pickup-addresses");
   return { ok: res.ok, message: res.message };
 }

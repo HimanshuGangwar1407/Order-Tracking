@@ -13,7 +13,6 @@ import {
   saveCompanyAction,
   saveTrackingSettingsAction,
   uploadLogoAction,
-  saveBookingSettingsAction,
 } from "./actions";
 
 export function CompanyForm({ settings }: { settings: AppSettings }) {
@@ -107,24 +106,6 @@ interface Rule {
   country: string | null;
   state: string | null;
   days: number;
-}
-
-export function BookingForm({ testMode }: { testMode: boolean }) {
-  return (
-    <ActionForm action={saveBookingSettingsAction}>
-      <label className="flex items-start gap-3 text-sm">
-        <input type="checkbox" name="test_mode" defaultChecked={testMode} className="mt-0.5 size-4 accent-brand" />
-        <span>
-          <strong className="text-slate-900">Test mode</strong>
-          <span className="block text-slate-600">
-            While on, Send a Parcel shows live prices but books nothing for real: Delhivery bookings go to its staging system when a DELHIVERY_STAGING_API_TOKEN is set; Shipway and Ekart have no sandbox, so their bookings, pickups and
-            manifests are simulated (TEST AWB, app label). Turn it off for real bookings, which cost money.
-          </span>
-        </span>
-      </label>
-      <SubmitButton>Save booking settings</SubmitButton>
-    </ActionForm>
-  );
 }
 
 export function SlaRules({ rules, couriers, defaultDays }: { rules: Rule[]; couriers: { id: string; name: string }[]; defaultDays: number }) {

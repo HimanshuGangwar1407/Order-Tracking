@@ -252,9 +252,10 @@ Notes:
   no days), Delhivery invoice charges (Surface only, incl. GST, no COD charge, no days), Ekart
   `/data/v3/serviceability` (charges + TAT; its PIN check is `/api/v2/serviceability/{pin}` because v3 answers
   for unserviceable PINs too). Rate cards are the fallback and give days where the API gives none.
-- **Test mode** (`app_settings.test_mode`, default ON): quotes stay live; booking / pickup / manifest /
-  register go to Delhivery staging when `DELHIVERY_STAGING_API_TOKEN` is set, else are simulated (TEST AWB,
-  `is_test` + `is_demo`). A shipment's own `is_test` decides later pickups/manifests, not the current setting.
+- **No test mode** (removed at the user's request, 2026-12-01): every booking, pickup, manifest and pickup-address
+  registration is real. A confirmation dialog (price + courier) comes before every booking; e2e tests stop at
+  that dialog and never book. Migration `20261202000002_remove_test_mode` drops `app_settings.test_mode` and
+  `shipments.is_test` (not applied yet: needs the user's OK; the code no longer uses either column).
 - Pickup addresses must be linked/registered per courier (`pickup_addresses.registrations`): Shipway
   warehouse id, Delhivery warehouse name, Ekart alias (Ekart also needs GSTIN + category of goods).
 - No courier documents wallet balance, insurance or (Ekart) pickup scheduling.

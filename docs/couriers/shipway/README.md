@@ -124,4 +124,4 @@ Shipments booked in Shipway are imported automatically, so nobody types them in:
 | Warehouses | `GET /api/getwarehouses` (link existing), `POST /api/warehouse/` (create) | booking uses the warehouse id |
 | Pickup | `POST /api/createpickup/` | the docs table says pickup_date yyyy-dd-mm but the example is yyyy-mm-dd: the example is followed. Only error samples are documented. |
 | Manifest | `POST /api/Createmanifest/ {"order_ids": [...]}` | returns `"manifest ids"` |
-No wallet / balance endpoint and no sandbox are documented: in test mode bookings, pickups and manifests are simulated.
+No wallet / balance endpoint and no sandbox are documented.

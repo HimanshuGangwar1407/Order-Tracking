@@ -23,12 +23,10 @@ export interface AppSettings {
   defaultSlaDays: number;
   importBackfillDays: number;
   codRemittanceDays: number;
-  /** Booking test mode (Settings → Booking): no real bookings while on. */
-  testMode: boolean;
 }
 
 const COLUMNS =
-  "company_name, brand_color, timezone, logo_path, company_address, company_phone, company_email, company_website, gstin, support_email, no_scan_hours, polling_interval_minutes, default_sla_days, import_backfill_days, cod_remittance_days, test_mode";
+  "company_name, brand_color, timezone, logo_path, company_address, company_phone, company_email, company_website, gstin, support_email, no_scan_hours, polling_interval_minutes, default_sla_days, import_backfill_days, cod_remittance_days";
 
 type Row = {
   company_name: string;
@@ -46,7 +44,6 @@ type Row = {
   default_sla_days: number;
   import_backfill_days: number;
   cod_remittance_days: number;
-  test_mode: boolean;
 };
 
 export function logoPublicUrl(path: string | null): string | null {
@@ -72,7 +69,6 @@ export function toSettings(row: Row | null): AppSettings {
     defaultSlaDays: row?.default_sla_days ?? 5,
     importBackfillDays: row?.import_backfill_days ?? 90,
     codRemittanceDays: row?.cod_remittance_days ?? 7,
-    testMode: row?.test_mode ?? true,
   };
 }
 

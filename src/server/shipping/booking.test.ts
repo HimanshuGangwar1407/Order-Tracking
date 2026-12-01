@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { courierBookingOptions, parcelSchema, type PickupAddressRow } from "./book";
-import { writeAdapter } from "./mode";
 
 const ADDRESS: PickupAddressRow = {
   id: "a1",
@@ -16,7 +15,7 @@ const ADDRESS: PickupAddressRow = {
   gstin: "05ABCDE1234F1Z5",
   registrations: { shipway: { ref: "110452" }, delhivery: { ref: "Roorkee WH" } },
 };
-const live = { companyName: "Acme", testMode: false };
+const live = { companyName: "Acme" };
 
 describe("booking options per courier", () => {
   it("Shipway: warehouse id for pickup and return, plus the chosen carrier", () => {
@@ -30,12 +29,6 @@ describe("booking options per courier", () => {
   it("not registered → a clear message instead of a failed booking", () => {
     const r = courierBookingOptions("delhivery", { ...ADDRESS, registrations: {} }, { bookingOptions: {} }, {}, live);
     expect(r).toEqual({ missing: 'Pickup address "Roorkee WH" isn\'t registered with Delhivery yet (Settings → Pickup addresses).' });
-  });
-
-  it("a test registration doesn't count for a real booking", () => {
-    const a = { ...ADDRESS, registrations: { shipway: { ref: "TEST-1", test: true } } };
-    expect(courierBookingOptions("shipway", a, { bookingOptions: {} }, {}, live)).toHaveProperty("missing");
-    expect(courierBookingOptions("shipway", a, { bookingOptions: {} }, {}, { ...live, testMode: true })).toHaveProperty("options");
   });
 
   it("Ekart: full pickup/return location when no alias, seller and GST fields, service", () => {
@@ -57,22 +50,6 @@ describe("booking options per courier", () => {
     expect(alias).toMatchObject({ options: { pickup_location: { name: "Roorkee WH" }, service: "SURFACE" } });
     expect(courierBookingOptions("ekart", { ...ADDRESS, gstin: null }, { bookingOptions: {} }, { category: "x" }, live)).toEqual({ missing: 'Ekart needs the seller GSTIN: add it to pickup address "Roorkee WH".' });
     expect(courierBookingOptions("ekart", ADDRESS, { bookingOptions: {} }, {}, live)).toHaveProperty("missing");
-  });
-});
-
-describe("test mode", () => {
-  const env = { DELHIVERY_API_TOKEN: "t", DELHIVERY_BASE_URL: "https://track.delhivery.com", SHIPWAY_BASE_URL: "https://app.shipway.com", SHIPWAY_USERNAME: "u@example.com", SHIPWAY_PASSWORD: "p" };
-
-  it("off: the live adapter", () => {
-    expect(writeAdapter("delhivery", {}, false, env).kind).toBe("live");
-  });
-
-  it("on: Delhivery staging when its staging token is set, otherwise simulated; Shipway/Ekart simulated", () => {
-    const staging = writeAdapter("delhivery", {}, true, { ...env, DELHIVERY_STAGING_API_TOKEN: "s" });
-    expect(staging).toMatchObject({ kind: "sandbox", label: "Delhivery staging" });
-    expect(writeAdapter("delhivery", {}, true, env)).toMatchObject({ kind: "simulated" });
-    expect(writeAdapter("shipway", {}, true, env)).toMatchObject({ kind: "simulated" });
-    expect(writeAdapter("ekart", {}, true, env)).toMatchObject({ kind: "simulated" });
   });
 });
 
