@@ -255,7 +255,7 @@ Notes:
 - **No test mode** (removed at the user's request, 2026-12-01): every booking, pickup, manifest and pickup-address
   registration is real. A confirmation dialog (price + courier) comes before every booking; e2e tests stop at
   that dialog and never book. Migration `20261202000002_remove_test_mode` drops `app_settings.test_mode` and
-  `shipments.is_test` (not applied yet: needs the user's OK; the code no longer uses either column).
+  `shipments.is_test` (applied 2026-12-01).
 - Pickup addresses must be linked/registered per courier (`pickup_addresses.registrations`): Shipway
   warehouse id, Delhivery warehouse name, Ekart alias (Ekart also needs GSTIN + category of goods).
 - No courier documents wallet balance, insurance or (Ekart) pickup scheduling.
