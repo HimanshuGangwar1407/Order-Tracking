@@ -3,7 +3,7 @@ import type { Database, Json } from "@/lib/supabase/database.types";
 import { findCourierDefinition } from "@/lib/couriers/registry";
 import { getCourierEnvStatus, readCourierCredentials } from "@/lib/couriers/env";
 import { fetchShipwayOrdersPage, SHIPWAY_ORDERS_PAGE_SIZE, type ShipwayOrder } from "@/lib/couriers/shipway/orders";
-import { upsertImported, type ImportedShipment } from "./record";
+import { findUnchanged, upsertImported, type ImportedShipment } from "./record";
 
 /**
  * Shipway order import (GET /api/getorders: date range + page, 100 orders per page).
@@ -35,6 +35,8 @@ export interface ShipwayImportResult {
   seen: number;
   imported: number;
   updated: number;
+  /** Already stored exactly as Shipway sends them (nothing written). */
+  unchanged: number;
   skipped: number;
   invalid: number;
   backfillDone: boolean;
@@ -118,7 +120,7 @@ export async function importShipway(
   const started = Date.now();
   const now = opts.now ?? new Date();
   const budget = opts.budgetMs ?? 35_000;
-  const out: ShipwayImportResult = { configured: false, pages: 0, seen: 0, imported: 0, updated: 0, skipped: 0, invalid: 0, backfillDone: false, backfillCursor: null, createdIds: [], errors: [] };
+  const out: ShipwayImportResult = { configured: false, pages: 0, seen: 0, imported: 0, updated: 0, unchanged: 0, skipped: 0, invalid: 0, backfillDone: false, backfillCursor: null, createdIds: [], errors: [] };
   const def = findCourierDefinition("shipway");
   const env = opts.env ?? process.env;
   if (!def || !getCourierEnvStatus(def, env).configured) return out;
@@ -151,8 +153,16 @@ export async function importShipway(
       out.pages++;
       out.seen += result.orders.length;
       out.invalid += result.invalid;
-      for (const order of result.orders) {
-        const rec = shipwayOrderToImport(order);
+      const records = result.orders.map(shipwayOrderToImport);
+      const unchanged = await findUnchanged(db, records, shipway.id);
+      for (const [i, order] of result.orders.entries()) {
+        if (unchanged.has(i)) {
+          out.unchanged++;
+          continue;
+        }
+        // Out of time mid-page: stop; this page is read again next run (saving is idempotent).
+        if (outOfTime()) return { complete: false, nextPage: page };
+        const rec = records[i]!;
         const carrier = carrierCode(rec.carrierName);
         const trackingCourier = (carrier && carriers.get(carrier)) || shipway.id;
         try {

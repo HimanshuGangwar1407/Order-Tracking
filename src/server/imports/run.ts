@@ -84,7 +84,7 @@ export async function importCourier(db: Db, courierId: string, opts: { budgetMs?
       res.updated += r.updated;
       res.errors.push(...r.errors.slice(0, 10));
       created = r.createdIds;
-      res.details = { pages: r.pages, seen: r.seen, skipped: r.skipped, backfillDone: r.backfillDone, backfillCursor: r.backfillCursor };
+      res.details = { pages: r.pages, seen: r.seen, unchanged: r.unchanged, skipped: r.skipped, backfillDone: r.backfillDone, backfillCursor: r.backfillCursor };
     } else if (c.adapter_key === "ekart") {
       const r = await processEkartWebhooks(db, { budgetMs: budget * 0.65 });
       res.imported += r.imported;
