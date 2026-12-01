@@ -254,6 +254,9 @@ export function buildCreatePayload(input: CreateShipmentInput, defaults: Record<
   const mapped: Record<string, unknown> = {
     order_number: input.orderNo,
     invoice_number: input.invoiceNo ?? undefined,
+    // TODO(courier-docs): the spec types invoice_date as a plain string without a format; ISO
+    // yyyy-mm-dd (today) is sent unless create_defaults / courierOptions provide one.
+    invoice_date: new Date().toISOString().slice(0, 10),
     consignee_name: input.shipTo.name,
     consignee_alternate_phone: phone !== null ? String(phone) : undefined,
     payment_mode: input.paymentType === "COD" ? "COD" : "Prepaid",

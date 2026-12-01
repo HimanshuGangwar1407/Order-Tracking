@@ -81,6 +81,31 @@ export const webhookSchema = z.looseObject({
 });
 export type ShipwayWebhook = z.infer<typeof webhookSchema>;
 
+/** POST /api/v2orders ("Push order with label generation"), documented 201 / 200 samples. */
+export const pushOrderResponseSchema = z.looseObject({
+  success: z.boolean(),
+  message: z.string().nullish(),
+  awb_response: z
+    .looseObject({
+      success: z.boolean().nullish(),
+      message: z.string().nullish(),
+      AWB: z.union([z.string(), z.number()]).transform(String).nullish(),
+      carrier_id: z.union([z.string(), z.number()]).nullish(),
+      shipping_url: z.string().nullish(),
+    })
+    .nullish(),
+});
+
+/** POST /api/Cancel/, documented samples. */
+export const cancelResponseSchema = z.looseObject({
+  success: z.boolean(),
+  error: z.boolean().nullish(),
+  message: z.string().nullish(),
+  shipment_success_tracking_numbers: z.string().nullish(),
+  shipment_failed_tracking_numbers: z.string().nullish(),
+  invalid_tracking_numbers: z.string().nullish(),
+});
+
 /** `GET /api/pincodeserviceable` (used by Test connection). `message` is a list or a sentence. */
 export const pincodeResponseSchema = z.looseObject({
   success: z.union([z.number(), z.boolean(), z.string()]),

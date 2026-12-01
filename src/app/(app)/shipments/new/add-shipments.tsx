@@ -122,7 +122,7 @@ function AddOne({ couriers }: { couriers: CourierOption[] }) {
 
 function BulkAdd({ couriers }: { couriers: CourierOption[] }) {
   const [text, setText] = useState("");
-  const [defaultCourier, setDefaultCourier] = useState("");
+  const [defaultCourier, setDefaultCourier] = useState("auto");
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [result, setResult] = useState<AddState | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -178,9 +178,10 @@ function BulkAdd({ couriers }: { couriers: CourierOption[] }) {
           <Field label="Or choose a CSV file">
             <input type="file" accept=".csv,.tsv,.txt,text/csv,.xlsx,.xls" onChange={(e) => onFile(e.target.files?.[0])} className="text-sm" />
           </Field>
-          <Field label="Courier for rows without a Courier column">
+          <Field label="Courier for rows without a Courier column" hint="Detect: from the AWB format and by asking the connected couriers.">
             <select value={defaultCourier} onChange={(e) => (setDefaultCourier(e.target.value), reset())} className={inputClasses}>
-              <option value="">None</option>
+              <option value="auto">Detect automatically</option>
+              <option value="">None (use the Courier column)</option>
               {couriers.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}

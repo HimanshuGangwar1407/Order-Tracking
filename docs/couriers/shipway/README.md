@@ -105,8 +105,13 @@ Shipments booked in Shipway are imported automatically, so nobody types them in:
 
 **After import:** new shipments are queued for the next tracking poll (`next_poll_at = now`).
 
-## Not wired up yet
-
-- **Booking and cancelling:** order push (`POST /api/v2orders`, with label generation), cancel (`POST /api/Cancel/`), manifest and pickup are documented. They come with the create-shipment UI (Phase 3).
-- **Other APIs:** NDR actions, returns, warehouses and rates are documented but not used yet.
-- **Rate limit:** none is documented, so polling uses concurrency 2.
+## Booking and cancellation (wired up; built from the docs, not yet run live)
+- **Book:** `POST /api/v2orders` ("Push order with label generation"). Requires `warehouse_id` and
+  `return_warehouse_id` (Shipway → Warehouses, or `GET /api/getwarehouses`) in the Shipway booking
+  settings on the Couriers page; optional `carrier_id` (else Shipway's recommended carrier).
+  Documented 201 response: `awb_response.AWB` and `awb_response.shipping_url` (label PDF), which
+  the app downloads into Storage. Errors come back as `{"success": false, "message": ...}`.
+- **Cancel:** `POST /api/Cancel/` `{"awb_number": [...]}`. Per the docs, carrier-side cancellation
+  only happens for some carriers; for others it's cancelled on Shipway's side only.
+- Not used: NDR actions, returns, rates (documented).
+- **Rate limit:** none documented; polling uses concurrency 2.

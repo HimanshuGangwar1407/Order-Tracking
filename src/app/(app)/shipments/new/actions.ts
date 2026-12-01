@@ -8,6 +8,8 @@ import { audit } from "@/server/audit/audit";
 import { ForbiddenError, requirePermission } from "@/server/auth/session";
 import { addShipments, findExisting, listAddableCouriers, type AddSummary } from "@/server/shipments/add";
 import { buildRow, parseBulkShipments, type BulkRow } from "@/server/shipments/bulk";
+import { detectCouriers } from "@/server/shipments/detect";
+import { createConfiguredAdapter, findCourierDefinition } from "@/lib/couriers/registry";
 
 const MAX_TEXT = 2_000_000;
 
@@ -31,8 +33,43 @@ export interface AddState {
 
 const inputSchema = z.object({
   text: z.string().max(MAX_TEXT, "That's too much text for one import (max ~2 MB)."),
-  defaultCourierId: z.uuid().nullable(),
+  defaultCourierId: z.union([z.uuid(), z.literal("auto")]).nullable(),
 });
+
+const NO_COURIER = /^no courier/;
+
+/**
+ * "Detect automatically": rows whose only problem is a missing courier get one from the AWB
+ * format and the couriers' own tracking APIs (read-only).
+ */
+async function parseWithDetection(text: string, defaultCourierId: string | null, couriers: Awaited<ReturnType<typeof listAddableCouriers>>) {
+  const auto = defaultCourierId === "auto";
+  const parsed = parseBulkShipments(text, couriers, auto ? null : defaultCourierId);
+  if (!auto) return parsed;
+  const pending = parsed.rows.filter((r) => r.errors.length === 1 && NO_COURIER.test(r.errors[0]!));
+  if (!pending.length) return parsed;
+  const { data: rows } = await supabaseAdmin().from("couriers").select("id, code, adapter_key, settings").in("id", couriers.map((c) => c.id));
+  const adapterFor = (code: string) => {
+    const c = rows?.find((r) => r.code === code);
+    if (!c || !findCourierDefinition(c.adapter_key)) return null;
+    try {
+      return createConfiguredAdapter(c.adapter_key, (c.settings ?? {}) as Record<string, unknown>);
+    } catch {
+      return null;
+    }
+  };
+  const found = await detectCouriers(pending.map((r) => r.awb), couriers, adapterFor, { maxProbes: 90, budgetMs: 25_000 });
+  for (const r of pending) {
+    const id = found.get(r.awb);
+    const courier = couriers.find((c) => c.id === id);
+    if (courier) {
+      r.courierId = courier.id;
+      r.courierName = `${courier.name} (detected)`;
+      r.errors = [];
+    } else r.errors = ["couldn't detect the courier: none of the connected couriers knows this AWB yet. Choose the courier instead"];
+  }
+  return parsed;
+}
 
 async function authorise(): Promise<{ userId: string } | { error: string }> {
   try {
@@ -52,7 +89,7 @@ export async function previewBulkAction(text: string, defaultCourierId: string |
 
   const db = await supabaseServer();
   const couriers = await listAddableCouriers(db);
-  const parsed = parseBulkShipments(input.data.text, couriers, input.data.defaultCourierId);
+  const parsed = await parseWithDetection(input.data.text, input.data.defaultCourierId, couriers);
   const existing = await findExisting(db, parsed.rows);
   return {
     ok: true,
@@ -71,7 +108,7 @@ export async function importBulkAction(text: string, defaultCourierId: string | 
 
   const db = await supabaseServer();
   const couriers = await listAddableCouriers(db);
-  const parsed = parseBulkShipments(input.data.text, couriers, input.data.defaultCourierId);
+  const parsed = await parseWithDetection(input.data.text, input.data.defaultCourierId, couriers);
   const skippedInvalid = parsed.rows.filter((r) => r.errors.length > 0).length;
   if (parsed.rows.length === skippedInvalid) return { ok: false, message: "No valid rows to import: fix the rows marked in red." };
   return save(db, parsed.rows, auth.userId, "shipments.import", skippedInvalid);

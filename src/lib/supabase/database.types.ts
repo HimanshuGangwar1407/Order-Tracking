@@ -17,25 +17,52 @@ export type Database = {
       app_settings: {
         Row: {
           brand_color: string
+          company_address: string | null
+          company_email: string | null
           company_name: string
+          company_phone: string | null
+          company_website: string | null
+          default_sla_days: number
+          gstin: string | null
           id: boolean
           logo_path: string | null
+          no_scan_hours: number
+          polling_interval_minutes: number
+          support_email: string | null
           timezone: string
           updated_at: string
         }
         Insert: {
           brand_color?: string
+          company_address?: string | null
+          company_email?: string | null
           company_name?: string
+          company_phone?: string | null
+          company_website?: string | null
+          default_sla_days?: number
+          gstin?: string | null
           id?: boolean
           logo_path?: string | null
+          no_scan_hours?: number
+          polling_interval_minutes?: number
+          support_email?: string | null
           timezone?: string
           updated_at?: string
         }
         Update: {
           brand_color?: string
+          company_address?: string | null
+          company_email?: string | null
           company_name?: string
+          company_phone?: string | null
+          company_website?: string | null
+          default_sla_days?: number
+          gstin?: string | null
           id?: boolean
           logo_path?: string | null
+          no_scan_hours?: number
+          polling_interval_minutes?: number
+          support_email?: string | null
           timezone?: string
           updated_at?: string
         }
@@ -79,6 +106,69 @@ export type Database = {
           meta?: Json | null
         }
         Relationships: []
+      }
+      cod_records: {
+        Row: {
+          amount: number
+          collected_at: string | null
+          created_at: string
+          currency: string
+          id: string
+          notes: string | null
+          remittance_ref: string | null
+          remitted_amount: number | null
+          remitted_at: string | null
+          shipment_id: string
+          status: Database["public"]["Enums"]["cod_status"]
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          amount: number
+          collected_at?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          notes?: string | null
+          remittance_ref?: string | null
+          remitted_amount?: number | null
+          remitted_at?: string | null
+          shipment_id: string
+          status?: Database["public"]["Enums"]["cod_status"]
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          amount?: number
+          collected_at?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          notes?: string | null
+          remittance_ref?: string | null
+          remitted_amount?: number | null
+          remitted_at?: string | null
+          shipment_id?: string
+          status?: Database["public"]["Enums"]["cod_status"]
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cod_records_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: true
+            referencedRelation: "shipments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cod_records_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       couriers: {
         Row: {
@@ -137,6 +227,7 @@ export type Database = {
           created_at: string
           email: string | null
           id: string
+          is_demo: boolean
           name: string
           phone: string | null
           updated_at: string
@@ -146,6 +237,7 @@ export type Database = {
           created_at?: string
           email?: string | null
           id?: string
+          is_demo?: boolean
           name: string
           phone?: string | null
           updated_at?: string
@@ -155,8 +247,258 @@ export type Database = {
           created_at?: string
           email?: string | null
           id?: string
+          is_demo?: boolean
           name?: string
           phone?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      exception_notes: {
+        Row: {
+          author_id: string | null
+          body: string
+          created_at: string
+          exception_id: string
+          id: string
+        }
+        Insert: {
+          author_id?: string | null
+          body: string
+          created_at?: string
+          exception_id: string
+          id?: string
+        }
+        Update: {
+          author_id?: string | null
+          body?: string
+          created_at?: string
+          exception_id?: string
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exception_notes_author_id_fkey"
+            columns: ["author_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "exception_notes_exception_id_fkey"
+            columns: ["exception_id"]
+            isOneToOne: false
+            referencedRelation: "exceptions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      exceptions: {
+        Row: {
+          assignee_id: string | null
+          created_at: string
+          details: string | null
+          follow_up_at: string | null
+          id: string
+          is_auto: boolean
+          last_detected_at: string
+          opened_at: string
+          priority: Database["public"]["Enums"]["exception_priority"]
+          resolution_note: string | null
+          resolution_reason: string | null
+          resolved_at: string | null
+          resolved_by: string | null
+          shipment_id: string
+          status: Database["public"]["Enums"]["exception_status"]
+          title: string
+          type: Database["public"]["Enums"]["exception_type"]
+          updated_at: string
+        }
+        Insert: {
+          assignee_id?: string | null
+          created_at?: string
+          details?: string | null
+          follow_up_at?: string | null
+          id?: string
+          is_auto?: boolean
+          last_detected_at?: string
+          opened_at?: string
+          priority?: Database["public"]["Enums"]["exception_priority"]
+          resolution_note?: string | null
+          resolution_reason?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          shipment_id: string
+          status?: Database["public"]["Enums"]["exception_status"]
+          title: string
+          type: Database["public"]["Enums"]["exception_type"]
+          updated_at?: string
+        }
+        Update: {
+          assignee_id?: string | null
+          created_at?: string
+          details?: string | null
+          follow_up_at?: string | null
+          id?: string
+          is_auto?: boolean
+          last_detected_at?: string
+          opened_at?: string
+          priority?: Database["public"]["Enums"]["exception_priority"]
+          resolution_note?: string | null
+          resolution_reason?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          shipment_id?: string
+          status?: Database["public"]["Enums"]["exception_status"]
+          title?: string
+          type?: Database["public"]["Enums"]["exception_type"]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exceptions_assignee_id_fkey"
+            columns: ["assignee_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "exceptions_resolved_by_fkey"
+            columns: ["resolved_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "exceptions_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "shipments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notification_outbox: {
+        Row: {
+          attempts: number
+          audience: string
+          body: string
+          channel: Database["public"]["Enums"]["notification_channel"]
+          created_at: string
+          dedupe_key: string
+          error: string | null
+          event: string
+          id: string
+          provider: string | null
+          provider_message_id: string | null
+          recipient: string
+          sent_at: string | null
+          shipment_id: string | null
+          status: string
+          subject: string | null
+        }
+        Insert: {
+          attempts?: number
+          audience: string
+          body: string
+          channel: Database["public"]["Enums"]["notification_channel"]
+          created_at?: string
+          dedupe_key: string
+          error?: string | null
+          event: string
+          id?: string
+          provider?: string | null
+          provider_message_id?: string | null
+          recipient: string
+          sent_at?: string | null
+          shipment_id?: string | null
+          status?: string
+          subject?: string | null
+        }
+        Update: {
+          attempts?: number
+          audience?: string
+          body?: string
+          channel?: Database["public"]["Enums"]["notification_channel"]
+          created_at?: string
+          dedupe_key?: string
+          error?: string | null
+          event?: string
+          id?: string
+          provider?: string | null
+          provider_message_id?: string | null
+          recipient?: string
+          sent_at?: string | null
+          shipment_id?: string | null
+          status?: string
+          subject?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_outbox_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "shipments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notification_rules: {
+        Row: {
+          audience: string
+          channel: Database["public"]["Enums"]["notification_channel"]
+          event: string
+          id: string
+          internal_recipients: string[]
+          is_enabled: boolean
+          updated_at: string
+        }
+        Insert: {
+          audience: string
+          channel: Database["public"]["Enums"]["notification_channel"]
+          event: string
+          id?: string
+          internal_recipients?: string[]
+          is_enabled?: boolean
+          updated_at?: string
+        }
+        Update: {
+          audience?: string
+          channel?: Database["public"]["Enums"]["notification_channel"]
+          event?: string
+          id?: string
+          internal_recipients?: string[]
+          is_enabled?: boolean
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      notification_templates: {
+        Row: {
+          body: string
+          channel: Database["public"]["Enums"]["notification_channel"]
+          event: string
+          id: string
+          is_active: boolean
+          subject: string | null
+          updated_at: string
+        }
+        Insert: {
+          body: string
+          channel: Database["public"]["Enums"]["notification_channel"]
+          event: string
+          id?: string
+          is_active?: boolean
+          subject?: string | null
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+          channel?: Database["public"]["Enums"]["notification_channel"]
+          event?: string
+          id?: string
+          is_active?: boolean
+          subject?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -165,6 +507,7 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          is_demo: boolean
           name: string
           sku: string
           updated_at: string
@@ -172,6 +515,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: string
+          is_demo?: boolean
           name: string
           sku: string
           updated_at?: string
@@ -179,6 +523,7 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
+          is_demo?: boolean
           name?: string
           sku?: string
           updated_at?: string
@@ -214,6 +559,166 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      proof_of_delivery: {
+        Row: {
+          created_at: string
+          delivered_at: string | null
+          id: string
+          otp_verified: boolean | null
+          photo_path: string | null
+          raw: Json | null
+          receiver_name: string | null
+          relation: string | null
+          shipment_id: string
+          signature_path: string | null
+        }
+        Insert: {
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          otp_verified?: boolean | null
+          photo_path?: string | null
+          raw?: Json | null
+          receiver_name?: string | null
+          relation?: string | null
+          shipment_id: string
+          signature_path?: string | null
+        }
+        Update: {
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          otp_verified?: boolean | null
+          photo_path?: string | null
+          raw?: Json | null
+          receiver_name?: string | null
+          relation?: string | null
+          shipment_id?: string
+          signature_path?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "proof_of_delivery_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: true
+            referencedRelation: "shipments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      report_schedules: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          format: string
+          frequency: string
+          id: string
+          is_enabled: boolean
+          last_run_at: string | null
+          last_status: string | null
+          next_run_at: string
+          recipients: string[]
+          report_type: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          format: string
+          frequency: string
+          id?: string
+          is_enabled?: boolean
+          last_run_at?: string | null
+          last_status?: string | null
+          next_run_at?: string
+          recipients: string[]
+          report_type: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          format?: string
+          frequency?: string
+          id?: string
+          is_enabled?: boolean
+          last_run_at?: string | null
+          last_status?: string | null
+          next_run_at?: string
+          recipients?: string[]
+          report_type?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "report_schedules_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rto_records: {
+        Row: {
+          condition: string | null
+          created_at: string
+          id: string
+          initiated_at: string
+          notes: string | null
+          reason: string | null
+          reason_code: string | null
+          received_at: string | null
+          shipment_id: string
+          status: Database["public"]["Enums"]["rto_status"]
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          condition?: string | null
+          created_at?: string
+          id?: string
+          initiated_at?: string
+          notes?: string | null
+          reason?: string | null
+          reason_code?: string | null
+          received_at?: string | null
+          shipment_id: string
+          status?: Database["public"]["Enums"]["rto_status"]
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          condition?: string | null
+          created_at?: string
+          id?: string
+          initiated_at?: string
+          notes?: string | null
+          reason?: string | null
+          reason_code?: string | null
+          received_at?: string | null
+          shipment_id?: string
+          status?: Database["public"]["Enums"]["rto_status"]
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rto_records_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: true
+            referencedRelation: "shipments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rto_records_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       shipment_items: {
         Row: {
@@ -263,10 +768,51 @@ export type Database = {
           },
         ]
       }
+      shipment_notes: {
+        Row: {
+          author_id: string | null
+          body: string
+          created_at: string
+          id: string
+          shipment_id: string
+        }
+        Insert: {
+          author_id?: string | null
+          body: string
+          created_at?: string
+          id?: string
+          shipment_id: string
+        }
+        Update: {
+          author_id?: string | null
+          body?: string
+          created_at?: string
+          id?: string
+          shipment_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shipment_notes_author_id_fkey"
+            columns: ["author_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shipment_notes_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "shipments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       shipments: {
         Row: {
           attempt_count: number
           awb: string | null
+          booked_via_api: boolean
+          cancelled_at: string | null
           cod_amount: number | null
           courier_id: string | null
           created_at: string
@@ -283,11 +829,15 @@ export type Database = {
           id: string
           invoice_no: string | null
           is_delayed: boolean
+          is_demo: boolean
+          label_path: string | null
           last_event_at: string | null
           last_location: string | null
           length_cm: number | null
           next_poll_at: string | null
           order_no: string
+          origin_city: string | null
+          origin_postal_code: string | null
           payment_type: Database["public"]["Enums"]["payment_type"]
           poll_error_count: number
           public_token: string
@@ -307,6 +857,8 @@ export type Database = {
         Insert: {
           attempt_count?: number
           awb?: string | null
+          booked_via_api?: boolean
+          cancelled_at?: string | null
           cod_amount?: number | null
           courier_id?: string | null
           created_at?: string
@@ -323,11 +875,15 @@ export type Database = {
           id?: string
           invoice_no?: string | null
           is_delayed?: boolean
+          is_demo?: boolean
+          label_path?: string | null
           last_event_at?: string | null
           last_location?: string | null
           length_cm?: number | null
           next_poll_at?: string | null
           order_no: string
+          origin_city?: string | null
+          origin_postal_code?: string | null
           payment_type?: Database["public"]["Enums"]["payment_type"]
           poll_error_count?: number
           public_token?: string
@@ -347,6 +903,8 @@ export type Database = {
         Update: {
           attempt_count?: number
           awb?: string | null
+          booked_via_api?: boolean
+          cancelled_at?: string | null
           cod_amount?: number | null
           courier_id?: string | null
           created_at?: string
@@ -363,11 +921,15 @@ export type Database = {
           id?: string
           invoice_no?: string | null
           is_delayed?: boolean
+          is_demo?: boolean
+          label_path?: string | null
           last_event_at?: string | null
           last_location?: string | null
           length_cm?: number | null
           next_poll_at?: string | null
           order_no?: string
+          origin_city?: string | null
+          origin_postal_code?: string | null
           payment_type?: Database["public"]["Enums"]["payment_type"]
           poll_error_count?: number
           public_token?: string
@@ -404,6 +966,88 @@ export type Database = {
             columns: ["customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sla_rules: {
+        Row: {
+          country: string | null
+          courier_id: string | null
+          created_at: string
+          id: string
+          max_transit_days: number
+          state: string | null
+          updated_at: string
+        }
+        Insert: {
+          country?: string | null
+          courier_id?: string | null
+          created_at?: string
+          id?: string
+          max_transit_days: number
+          state?: string | null
+          updated_at?: string
+        }
+        Update: {
+          country?: string | null
+          courier_id?: string | null
+          created_at?: string
+          id?: string
+          max_transit_days?: number
+          state?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sla_rules_courier_id_fkey"
+            columns: ["courier_id"]
+            isOneToOne: false
+            referencedRelation: "couriers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sync_runs: {
+        Row: {
+          courier_id: string | null
+          error: string | null
+          failed: number
+          finished_at: string | null
+          id: string
+          kind: string
+          ok: boolean | null
+          processed: number
+          started_at: string
+        }
+        Insert: {
+          courier_id?: string | null
+          error?: string | null
+          failed?: number
+          finished_at?: string | null
+          id?: string
+          kind: string
+          ok?: boolean | null
+          processed?: number
+          started_at?: string
+        }
+        Update: {
+          courier_id?: string | null
+          error?: string | null
+          failed?: number
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          ok?: boolean | null
+          processed?: number
+          started_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sync_runs_courier_id_fkey"
+            columns: ["courier_id"]
+            isOneToOne: false
+            referencedRelation: "couriers"
             referencedColumns: ["id"]
           },
         ]
@@ -525,9 +1169,29 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      courier_performance: {
+        Args: { by_state?: boolean; from_ts: string; to_ts: string }
+        Returns: {
+          avg_transit_days: number
+          courier_id: string
+          courier_name: string
+          delayed: number
+          delivered: number
+          delivered_with_edd: number
+          ndr: number
+          on_time: number
+          rto: number
+          state: string
+          total: number
+        }[]
+      }
       current_user_role: {
         Args: never
         Returns: Database["public"]["Enums"]["user_role"]
+      }
+      dashboard_kpis: {
+        Args: { from_ts: string; to_ts: string }
+        Returns: Json
       }
       has_role: {
         Args: { roles: Database["public"]["Enums"]["user_role"][] }
@@ -535,6 +1199,19 @@ export type Database = {
       }
       invoke_cron_route: { Args: { job: string }; Returns: number }
       is_staff: { Args: never; Returns: boolean }
+      region_breakdown: {
+        Args: { from_ts: string; to_ts: string }
+        Returns: {
+          cod_amount: number
+          country: string
+          delayed: number
+          delivered: number
+          rto: number
+          state: string
+          total: number
+        }[]
+      }
+      remove_demo_data: { Args: never; Returns: Json }
       shipment_status_summary: {
         Args: { since?: string }
         Returns: {
@@ -543,10 +1220,32 @@ export type Database = {
           total: number
         }[]
       }
+      shipments_per_day: {
+        Args: { from_ts: string; to_ts: string; tz?: string }
+        Returns: {
+          day: string
+          delivered: number
+          total: number
+        }[]
+      }
     }
     Enums: {
+      cod_status: "PENDING" | "COLLECTED" | "REMITTED" | "DISPUTED"
       event_source: "WEBHOOK" | "POLL" | "MANUAL" | "IMPORT" | "SEED"
+      exception_priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL"
+      exception_status: "OPEN" | "IN_PROGRESS" | "RESOLVED"
+      exception_type:
+        | "SLA_BREACH"
+        | "NO_SCAN"
+        | "FAILED_DELIVERY"
+        | "ADDRESS_ISSUE"
+        | "RTO"
+        | "LOST"
+        | "DAMAGED"
+        | "UNKNOWN_STATUS"
+      notification_channel: "EMAIL" | "SMS" | "WHATSAPP"
       payment_type: "PREPAID" | "COD"
+      rto_status: "INITIATED" | "IN_TRANSIT" | "RECEIVED" | "CLOSED"
       shipment_status:
         | "CREATED"
         | "PICKUP_SCHEDULED"
@@ -691,8 +1390,23 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
+      cod_status: ["PENDING", "COLLECTED", "REMITTED", "DISPUTED"],
       event_source: ["WEBHOOK", "POLL", "MANUAL", "IMPORT", "SEED"],
+      exception_priority: ["LOW", "MEDIUM", "HIGH", "CRITICAL"],
+      exception_status: ["OPEN", "IN_PROGRESS", "RESOLVED"],
+      exception_type: [
+        "SLA_BREACH",
+        "NO_SCAN",
+        "FAILED_DELIVERY",
+        "ADDRESS_ISSUE",
+        "RTO",
+        "LOST",
+        "DAMAGED",
+        "UNKNOWN_STATUS",
+      ],
+      notification_channel: ["EMAIL", "SMS", "WHATSAPP"],
       payment_type: ["PREPAID", "COD"],
+      rto_status: ["INITIATED", "IN_TRANSIT", "RECEIVED", "CLOSED"],
       shipment_status: [
         "CREATED",
         "PICKUP_SCHEDULED",

@@ -44,3 +44,8 @@ next-env.d.ts
 # supabase
 supabase/.temp
 supabase/.branches
+
+# Playwright
+/test-results/
+/playwright-report/
+e2e/.run.json

@@ -105,85 +105,83 @@ for free-text statuses. Unknown statuses become `UNMAPPED`: stored, flagged, not
 its required variables are set and `couriers.is_enabled` is true. (Earlier plan: AES-encrypted
 credentials in `couriers.credentials_encrypted`; replaced 2026-11-27, columns unused.)
 
-## 4. Database schema (Phase 1 creates the core; later phases add the rest)
+## 4. Database schema
 
-**Enums**: `user_role`, `shipment_status` (15 values), `payment_type` (PREPAID, COD),
-`event_source` (WEBHOOK, POLL, MANUAL, IMPORT), `exception_type`, `exception_status`,
-`job_status`, `notification_channel`, `cod_status`.
+All changes are made through migrations in `supabase/migrations/`. Every business table has RLS and an audit trigger.
+
+**Enums**: `user_role`, `shipment_status` (15 values), `payment_type`, `event_source`,
+`exception_type`, `exception_status`, `exception_priority`, `cod_status`, `rto_status`,
+`notification_channel`.
 
 | Table | Key columns |
 |---|---|
 | `profiles` | id → auth.users, full_name, role, is_active |
-| `app_settings` | single row: company_name, brand_color, logo_path, timezone, default SLA |
-| `couriers` | code (unique), name, is_enabled, capabilities jsonb, credentials_encrypted, webhook_secret_encrypted, settings jsonb, last_sync_at, last_success_at, last_error, last_error_at |
-| `customers` | name, phone, email, company |
-| `products` | sku (unique), name |
-| `shipments` | public_token, order_no, invoice_no, customer_id, ship_to_* (name, phone, email, address1/2, city, state, postal_code, country), weight_kg, length/width/height_cm, declared_value, currency, payment_type, cod_amount, courier_id, awb (unique per courier), current_status, current_status_at, last_location, last_event_at, dispatched_at, edd, delivered_at, is_delayed, attempt_count, next_poll_at, poll_error_count, created_by |
-| `shipment_items` | shipment_id, product_id, sku, name, batch_no, qty |
-| `tracking_events` | shipment_id, status (nullable if unmapped), raw_status, raw_code, description, location, lat, lng, occurred_at, source, raw_payload jsonb, dedupe_hash (unique) |
-| `proof_of_delivery` | shipment_id, receiver_name, relation, signature_path, photo_path, otp_verified, delivered_at, raw |
-| `exceptions` | shipment_id, type, severity, status, assignee_id, follow_up_at, resolution, opened_at, resolved_at (one open row per shipment+type) |
-| `exception_notes` | exception_id, author_id, body |
-| `cod_records` | shipment_id, amount, status (PENDING/COLLECTED/REMITTED/DISPUTED), collected_at, remitted_at, remittance_ref, reconciled_at |
-| `rto_records` | shipment_id, reason, initiated_at, returned_at, condition, notes |
-| `sla_rules` | courier_id?, country?, region?, max_transit_days, no_scan_hours, priority |
-| `webhook_events` | courier_id, received_at, signature_valid, headers, payload, dedupe_key (unique), processed_at, error |
-| `sync_runs` | courier_id, kind (POLL/WEBHOOK/TEST), started_at, finished_at, ok, processed, failed, error |
-| `jobs` | type, payload, status, attempts, max_attempts, next_run_at, locked_at, last_error (claimed with `FOR UPDATE SKIP LOCKED` via RPC) |
-| `notification_templates` | channel, key, subject, body, locale, is_active |
-| `notification_rules` | trigger (status or exception type), channel, template_id, recipient (customer/internal), is_enabled |
-| `notification_outbox` | shipment_id, channel, to, subject, body, status, provider_message_id, attempts, error, sent_at |
-| `report_schedules` | report_type, format, recipients, frequency, next_run_at, last_run_at |
-| `exports` | type, format, storage_path, created_by, expires_at |
-| `api_keys` | name, prefix, key_hash, scopes, created_by, last_used_at, revoked_at |
-| `audit_log` | actor_id, actor_type (user/api_key/system/courier), action, entity, entity_id, before, after, ip, created_at |
+| `app_settings` | single row: company profile (name, address, phone, emails, website, GSTIN), brand_color, logo_path (Storage `branding`), timezone, no_scan_hours, polling_interval_minutes, default_sla_days |
+| `couriers` | code, name, adapter_key, is_enabled, settings (incl. `create_defaults` booking settings), last_sync_at / last_success_at / last_error |
+| `customers`, `products` | name/company/phone/email; sku/name; `is_demo` |
+| `shipments` | public_token, order/invoice, customer, ship_to_*, parcel, value, payment/COD, courier, awb (unique per courier), current status fields, edd, delivered_at, is_delayed, attempt_count, next_poll_at, label_path, cancelled_at, booked_via_api, `is_demo` |
+| `shipment_items` | sku, name, batch_no, qty, product_id |
+| `tracking_events` | status (NULL = unknown courier status), raw_status, raw_code, raw_payload, location, lat/lng, occurred_at, source, dedupe_hash |
+| `exceptions` / `exception_notes` | type, priority, status, assignee, follow_up_at, resolution; one unresolved per shipment and type |
+| `cod_records` | amount, status (PENDING/COLLECTED/REMITTED/DISPUTED), collected/remitted, remittance_ref |
+| `rto_records` | reason_code, reason, status (INITIATED/IN_TRANSIT/RECEIVED/CLOSED), condition |
+| `proof_of_delivery` | receiver, relation, otp_verified, signature/photo paths (Storage `pods`) |
+| `shipment_notes` | internal notes |
+| `sla_rules` | courier / country / state → max transit days (most specific wins) |
+| `notification_templates` / `_rules` / `_outbox` | per event × channel; rules per audience (customer/team); the outbox is the send log |
+| `report_schedules` | report, format, frequency, recipients, next_run_at, last_status |
+| `sync_runs` | per courier: poll / import / test / manual results |
+| `webhook_events` | stored courier webhooks (service role only) |
+| `audit_log` | every user change (trigger) plus app actions (exports, invites, tests…) |
 
-**Search**: `pg_trgm` GIN indexes on awb, order_no, invoice_no, customer name/phone,
-item sku/batch_no; a `search_shipments(q, filters…)` RPC.
-**Dashboards**: SQL views/RPCs (`kpi_summary`, `courier_performance`, `region_breakdown`,
-`sla_breaches`).
+**SQL functions**: `dashboard_kpis`, `shipments_per_day`, `courier_performance` (optionally by state),
+`region_breakdown`. These are SECURITY INVOKER, so RLS applies. `remove_demo_data()` is admin only, deletes only demo rows, and writes one audit row. `invoke_cron_route(job)` is service role only and reads Vault.
+
+**Storage**: `branding` is public (the logo). `labels` and `pods` are private; they are served through
+permission-checked routes or signed URLs. **Realtime** publishes `shipments`, `tracking_events`
+and `exceptions`, and RLS applies to subscribers.
 
 ### RLS / permission matrix
 | | admin | dispatch | sales | management |
 |---|---|---|---|---|
-| Shipments read | ✔ | ✔ | ✔ | ✔ |
-| Shipments create/edit/import/cancel | ✔ | ✔ | – | – |
-| Exceptions: notes/assign/resolve | ✔ | ✔ | ✔ | – |
-| COD reconcile | ✔ | ✔ | – | – |
-| Couriers & credentials, settings, users, API keys | ✔ | – | – | – |
-| Reports/exports | ✔ | ✔ | ✔ | ✔ |
-| Audit log read | ✔ | – | – | ✔ |
+| Read everything (shipments, exceptions, COD, reports, trace) | ✔ | ✔ | ✔ | ✔ |
+| Create / edit / import / book / cancel shipments, POD, returns | ✔ | ✔ | – | – |
+| Refresh tracking | ✔ | ✔ | ✔ | – |
+| Exceptions (assign, notes, resolve), shipment notes | ✔ | ✔ | ✔ | – |
+| COD reconciliation | ✔ | ✔ | – | – |
+| Couriers, settings, SLA rules, notifications, report schedules, users | ✔ | – | – | – |
+| Audit log | ✔ | – | – | ✔ |
 
-`couriers.credentials_encrypted`, `api_keys.key_hash`, `webhook_events` and `jobs` are not
-selectable by any `authenticated` role, only by the service role. Public tracking uses a
-server-side query that returns only: status, timeline (date, location, normalised description),
-EDD, courier name and masked destination city.
+The same matrix is in `src/lib/permissions.ts` (UI and server actions), and RLS enforces it in the database.
 
-## 5. Background work (serverless)
+## 5. Background work (serverless, pg_cron → pg_net → protected Vercel routes)
 
-| Job | Trigger | Behaviour |
+| Job | Schedule | Route / behaviour |
 |---|---|---|
-| poll-tracking | pg_cron every 15 min → pg_net POST `/api/cron/poll-tracking` | Picks ≤ N non-terminal shipments with `next_poll_at <= now()` (oldest first), per-courier concurrency cap, stops after ~25s; sets next_poll_at with backoff (sooner when OUT_FOR_DELIVERY, slower when stale) |
-| process-jobs | every 5 min | Claims due `jobs` rows (webhook reprocessing, POD/label fetch, notifications) with exponential backoff on failure; dead-letters after max_attempts |
-| scan-exceptions | every 30 min | SLA breach, no scan for X hours, failed attempts, RTO, lost/damaged → upsert `exceptions` |
-| send-notifications | every 5 min | Sends queued `notification_outbox` rows via provider interface |
-| run-reports | hourly | Generates due scheduled reports → Storage → emails link |
+| poll-tracking | every 15 min | `/api/cron/poll-tracking`: due real shipments, per-courier concurrency, ~25 s budget, backoff; interval from Settings |
+| sync-shipway-orders | :07/:22/:37/:52 | imports Shipway orders with an AWB (last 30 days) |
+| scan-exceptions | every 30 min | raises, refreshes and auto-resolves exceptions (`src/server/exceptions/engine.ts`) |
+| send-notifications | every 5 min | sends the queued outbox through providers; not-configured channels are logged as SKIPPED; 3 retries |
+| run-reports | hourly at :05 | emails due scheduled reports as attachments (Resend) |
 
-Cron secret and app URL are stored in **Supabase Vault**; the pg_cron job reads them, so they
-never appear in SQL migrations. Webhooks: verify signature → insert `webhook_events`
-(idempotent) → ingest immediately; on failure enqueue a `jobs` retry and still return 2xx.
+Every route checks `x-cron-secret`, works in small batches, and is idempotent. Vault holds `app_url`
+and `cron_secret`. Locally, use `npm run cron:poll` / `cron:exceptions` / `cron:notifications` /
+`cron:reports` / `cron:sync-shipway`.
 
-**Ingest pipeline** (shared by webhook, poll, mock, manual): normalise → dedupe by hash →
-insert `tracking_events` → recompute current status (latest by `occurred_at`; terminal statuses
-are sticky unless followed by an RTO event) → update shipment → enqueue notifications/exception
-checks. Realtime publishes `shipments` and `tracking_events` changes, and RLS applies to them.
+**Ingest pipeline** (shared by webhooks, polling, refresh and booking): map → dedupe → insert
+`tracking_events` → derive state → update the shipment → queue notifications for status changes.
+Demo shipments are never polled, refreshed against a courier, matched by webhooks or notified.
 
 ## 6. Other decisions
-- **Excel**: `exceljs` (import + export). CSV: `papaparse`. PDF: `@react-pdf/renderer`.
-- **Map**: Leaflet + OpenStreetMap tiles for development. OSM's tile policy doesn't suit heavy
-  production use, so pick a tile provider before go-live (may be paid, so ask first).
-- **OpenAPI**: generated from zod schemas (`@asteasolutions/zod-to-openapi`), Swagger UI at `/api/docs`.
-- **Public page abuse**: unguessable `public_token` URLs; AWB lookup also needs the order no.
-  or the last 4 digits of the phone number; simple Postgres-backed rate limit.
-- **Notifications**: `EmailProvider`, `SmsProvider`, `WhatsAppProvider` interfaces; default
-  dev provider writes to the outbox/log only. Real providers are added when the user picks them.
+- **Exports**: `exceljs` (Excel read/write), CSV (BOM, formula-injection guard), `pdf-lib` (PDF
+  tables, the 4×6 shipping label with a Code 128 barcode). One `Table` definition is rendered to all three formats.
+- **Charts**: `recharts`: single-series bars, status colours with labels, hover tooltips.
+- **Map**: Leaflet with OpenStreetMap tiles. OSM's tile policy suits light use; for heavy use pick a tile
+  provider (it may be paid, so ask first). Scans are placed from courier coordinates or recognised city names
+  (`src/lib/geo/places.ts`).
+- **Public tracking**: `/track/<public_token>` (share links) or `/track/<AWB>`. It shows only status,
+  ETA, courier, city-level places and support contacts, and is never indexed.
+- **Notifications**: the `MessageProvider` interface. Email uses Resend (`RESEND_API_KEY`, `EMAIL_FROM`).
+  SMS and WhatsApp show "Not configured" until a provider adapter is added.
+- **Testing**: Vitest (unit tests, plus PGlite running the real migrations with RLS), Playwright
+  click-through (`npm run e2e`), `npm run check:pages`, `npm run smoke`.

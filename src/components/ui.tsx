@@ -34,7 +34,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
 
 export function Card({ title, children, className, actions }: { title?: ReactNode; children: ReactNode; className?: string; actions?: ReactNode }) {
   return (
-    <section className={clsx("rounded-xl border border-slate-200 bg-white shadow-sm", className)}>
+    <section className={clsx("min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm", className)}>
       {title ? (
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
           <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
@@ -55,14 +55,6 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
   );
 }
 
-export function ComingSoon({ title, phase, children }: { title: string; phase: number; children: ReactNode }) {
-  return (
-    <div>
-      <PageHeader title={title} />
-      <EmptyState title={`Coming in Phase ${phase}`}>{children}</EmptyState>
-    </div>
-  );
-}
 
 export function DefinitionList({ items }: { items: [ReactNode, ReactNode][] }) {
   return (

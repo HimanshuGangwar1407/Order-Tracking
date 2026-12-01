@@ -50,7 +50,9 @@ export function Timeline({ events, timeZone }: { events: TimelineEvent[]; timeZo
                     )}
                     {e.source === "MANUAL" ? <span className="text-xs text-slate-400">manual entry</span> : null}
                   </div>
-                  <p className="mt-1 text-sm text-slate-900">{e.description ?? e.raw_status}</p>
+                  <p className="mt-1 text-sm text-slate-900" title={`Courier status: ${e.raw_code ? `${e.raw_code} – ` : ""}${e.raw_status}${e.source ? ` · via ${e.source.toLowerCase()}` : ""}`}>
+                    {e.description ?? e.raw_status}
+                  </p>
                   <p className="text-xs text-slate-500">
                     {e.location ?? "Location not reported"}
                     <span className="text-slate-400">

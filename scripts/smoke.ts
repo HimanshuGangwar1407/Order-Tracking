@@ -58,7 +58,11 @@ async function sessionCookie(address: string): Promise<string> {
 
 async function page(path: string, cookie: string) {
   const res = await fetch(`${BASE}${path}`, { headers: { cookie }, redirect: "manual" });
-  return { status: res.status, location: res.headers.get("location"), html: res.status === 200 ? await res.text() : "" };
+  const html = res.status === 200 ? await res.text() : "";
+  // Streamed pages send a server redirect as a 200 with a refresh meta tag: treat it as a redirect.
+  const streamed = html.match(/http-equiv="refresh" content="\d+;\s*url=([^"]+)"/i);
+  if (streamed) return { status: 307, location: streamed[1]!.replace(/&amp;/g, "&"), html: "" };
+  return { status: res.status, location: res.headers.get("location"), html };
 }
 
 async function setup() {
@@ -312,7 +316,7 @@ async function main() {
   ok(!/EKART_PASSWORD=|s3cret/.test(couriers.html) && !couriers.html.includes(process.env.EKART_PASSWORD ?? "\u0000"), "/couriers never shows credential values");
 
   const addPage = await page("/shipments/new", adminCookie);
-  ok(addPage.status === 200 && addPage.html.includes("Add one shipment") && addPage.html.includes("Delhivery"), `admin /shipments/new → ${addPage.status}`);
+  ok(addPage.status === 200 && addPage.html.includes("Create shipment") && addPage.html.includes("Delhivery"), `admin /shipments/new → ${addPage.status}`);
   const list = await page("/shipments", adminCookie);
   ok(list.html.includes("/shipments/new"), "shipments list links to Add shipments");
 

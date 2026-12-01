@@ -42,10 +42,14 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
 ## Supabase project in use
 - Project **"Order Tracking"** (ref `aancqrgndnnvvwardljn`, region ap-south-1, org "Amorvet").
   It is labelled *production* in Supabase and is shared by local dev and the live site.
-  **Demo data was deleted on 2026-11-30** at the user's request: the only account is the user's
-  admin; couriers are Delhivery and Ekart, both on their real adapters (migrations
-  `20261130000002` and `20261130000001`). No simulated couriers remain. **Do not run `npm run db:seed` against it** (it would re-create
-  the sample data). `npm run smoke` creates and deletes its own temporary users/shipment.
+  Couriers: Delhivery, Ekart and Shipway, all on their real adapters. **Demo data** comes only
+  from `npm run seed:demo` (all rows `is_demo = true`; ~300 shipments on the three real
+  courier rows with made-up AWBs). Demo shipments are never polled or refreshed against a courier
+  API, never matched by webhooks and never notified. Remove them in Settings → "Remove demo data"
+  (or `npm run seed:demo -- --reset` to reload). `npm run smoke` and `npm run check:pages`
+  create and delete their own temporary users/shipments.
+- **pg_cron jobs** (all call `invoke_cron_route`): `poll-tracking` (*/15), `sync-shipway-orders`
+  (:07/:22/:37/:52), `scan-exceptions` (*/30), `send-notifications` (*/5), `run-reports` (hourly :05).
 - **pg_cron polling is LIVE** since 2026-11-30: job `poll-tracking` (every 15 min) calls
   `invoke_cron_route`, which POSTs to Vault `app_url` (= https://ordertracking-phi.vercel.app)
   with Vault `cron_secret` (= `CRON_SECRET`). Responses: `net._http_response`. If `CRON_SECRET`
@@ -97,11 +101,14 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
 | `npm run db:new -- <name>` | New migration file in `supabase/migrations/` |
 | `npm run db:migrate` | Apply pending migrations to the linked project |
 | `npm run db:types` | Regenerate `src/lib/supabase/database.types.ts` from the linked project (run after every migration) |
-| `npm run db:seed` | Demo users, couriers, products, customers, ~160 shipments with history (dev only; idempotent) |
+| `npm run seed:demo` (= `db:seed`) | Load ~300 demo shipments (is_demo) with timelines, PODs, COD, RTO, exceptions; `-- --reset` reloads. Refuses if demo data is already loaded |
+| `npm run check:pages` | Open every page as a temporary Admin and Management user (needs a running app; `BASE_URL`) |
 | `npm run admin:create` | Create/promote an admin from `ADMIN_EMAIL` + `ADMIN_PASSWORD` in `.env.local` (remove the password afterwards) |
 | `npm run smoke` | End-to-end check against the real project + running app (`npm run dev` first): creates temporary per-role users + a shipment, checks RLS, Delhivery refresh, Ekart test connection (read-only; also tracks `EKART_SMOKE_TRACKING_ID` if set), cron/webhook routes and pages, then deletes everything it created |
 | `npm run cron:poll` | POST `/api/cron/poll-tracking` locally with the `CRON_SECRET` header (`BASE_URL` to target another host) |
 | `npm run cron:sync-shipway` | POST `/api/cron/sync-shipway-orders` (import new Shipway orders as shipments) the same way |
+| `npm run cron:exceptions` / `cron:notifications` / `cron:reports` | Run the exception scan / notification sender / scheduled reports the same way |
+| `npm run e2e` | Playwright click-through as Admin + Management against a running app (`BASE_URL`); temporary users and E2E-* rows are cleaned up; `E2E_REMOVE_DEMO=1` also tests Remove demo data |
 
 ## Conventions
 - **Supabase clients**: `lib/supabase/browser.ts` (anon key), `lib/supabase/server.ts`
@@ -148,63 +155,73 @@ Keep this list in sync with `package.json`. Supabase CLI commands go through
   tests and the app, fix errors, summarise for the user, then commit
   (`feat(phase-N): <summary>`). Ask before adding any paid service or changing architecture.
 
-## Phase plan
-- [x] **Phase 0: Plan.** CLAUDE.md, docs/ARCHITECTURE.md. Approved 2026-11-27.
-- [x] **Phase 1: Foundation + end-to-end slice with the mock courier.** Next.js/Tailwind scaffold, Supabase
-      clients, core migrations (enums, profiles, couriers, customers, products, shipments,
-      items, tracking_events, audit_log) + RLS, Auth (login, invite-only, roles), app shell with
-      sidebar, CarrierAdapter interface + status enum + mock adapter + mapping, tracking ingest
-      service, seed script, Shipments list and detail page with timeline, Vitest tests.
-- [ ] **Phase 2: Courier integration layer.** *In progress (`feature/delhivery-integration`,
-      `feature/ekart-integration`).* Done: registry (one line per courier), env-based credentials,
-      Couriers page (Connected / Not configured / Error, last sync, Test connection), http client
-      (timeout/retry/backoff/429), **Ekart adapter** (docs/couriers/ekart/spec.yaml: tracking,
-      create, cancel, label; token login with caching), `webhook_events` + `/api/webhooks/[courier]`
-      (store → verify → apply), `/api/cron/poll-tracking` + pg_cron/pg_net/Vault migration,
-      batched polling with per-courier concurrency and error backoff, docs/ADDING_A_COURIER.md.
-      Live on production (main) since 2026-11-30, polling and Ekart webhook registration active.
-      **Delhivery adapter** live (docs/couriers/delhivery/README.md): tracking reads the documented
-      `Shipment.Status`; the scan-history layout isn't documented, so check the raw payload of the
-      first real shipment and add scans then. Create/cancel/label/POD not wired up yet.
-      **Shipway adapter** (aggregator; docs/couriers/shipway/README.md, from apidocs.shipway.com):
-      Basic-auth token in `SHIPWAY_API_TOKEN`, tracking with scan history, all documented status
-      codes mapped, webhook verified by `?token=<SHIPWAY_WEBHOOK_SECRET>` in the callback URL
-      (Shipway documents no signing). Courier row: migration `20261130000003`. Booking/cancel
-      documented but not wired up (Phase 3). **Shipway order import**: pg_cron
-      `sync-shipway-orders` (every 15 min at :07) imports Shipway orders with an AWB from the
-      last 30 days as shipments (`src/server/imports/shipway-orders.ts`, migration `…0004`).
-      To do: Delhivery scan history + push webhooks (via Delhivery's integration team), Ekart webhook
-      verification (spec doesn't say how the HMAC is sent; learn it from stored requests),
-      `jobs` table for webhook retries, Integration Health page.
-- [ ] **Phase 3: Shipment operations.** *Started 2026-11-30:* `/shipments/new` adds shipments by
-      courier + tracking ID (single form, or rows pasted from Excel/Sheets / a CSV, with preview;
-      `src/server/shipments/bulk.ts` + `add.ts`), tracking fetched immediately. Delivery address
-      is optional (migration `…0005`); Shipway tracking fills name/city when blank. Delhivery and
-      Ekart APIs can't list shipments, so their parcels come in this way.
-      Still to do: Create/edit form, .xlsx upload, REST API
-      `/api/v1` with API keys + OpenAPI/Swagger at `/api/docs`, global search + filters, map
-      view, labels + POD files in Supabase Storage, Realtime live updates.
-- [ ] **Phase 4: Exceptions, traceability, COD & returns.** Exception engine (SLA breach, no scan
-      for X hours, failed attempts, RTO, lost/damaged), exception queue (assignee, notes,
-      follow-up, resolution), product trace by SKU/batch, COD reconciliation, RTO tracking
-      with reasons.
-- [ ] **Phase 5: Notifications + public tracking.** Provider interfaces (email/SMS/WhatsApp; dev
-      "outbox" provider), templates, rules, cron dispatch; branded public page `/t/[token]`.
-- [ ] **Phase 6: Dashboards & reports.** KPIs, courier performance, region/country breakdown, SLA
-      breach report, Excel/CSV/PDF exports, scheduled email reports, Users admin, audit viewer.
-- [ ] **Phase 7: Hardening & go-live.** RLS tests per role, Playwright smoke tests, performance
-      indexes, production Supabase + Vercel setup checklist.
+## Build status (branch `feature/complete-app`, started 2026-11-30)
+Phases 0–2 are done: the foundation, the courier layer, and Delhivery, Ekart and Shipway live.
+The user then asked for the complete app in one go, with no more phases and no placeholder pages.
 
-### Phase 1 notes for later phases
-- Couriers are seeded with real names but `adapter_key = 'mock'` (UI shows "Simulated data").
-  Switching a courier to its real adapter is a Phase 2 admin action.
-- `refreshShipmentTracking` reads courier credentials from env via `createConfiguredAdapter`.
-- Dashboard tiles are basic (`shipment_status_summary` RPC); full KPIs are Phase 6.
-- The search is ILIKE over shipment columns; product/batch search and trigram ranking are Phase 3.
+Inventory at the start:
 
-## Open items (confirm with user)
-- Company name and brand colour (placeholder "Your Company" and purple until confirmed).
-- Initial courier list (default: Shiprocket, Delhivery, Blue Dart, DTDC, DHL, FedEx, Aramex,
-  all as documented stubs; the mock adapter drives the app).
-- Vercel and Supabase plan tiers for production (Hobby/Free have usage limits and terms; ask
-  the user before assuming a paid tier).
+| Area | Start state | Module |
+|---|---|---|
+| Dashboard (range cards, charts, recent lists, Realtime) | Partial: basic tiles | M13 |
+| Shipments list (search incl. product/batch, filters, sort, columns, bulk actions) | Partial: search plus status, courier and delayed filters | M4 |
+| Create/edit shipment, book via courier API (AWB + label), cancel, share link | Missing: add-by-AWB only | M4 |
+| Bulk import CSV/Excel with template and error report; paste AWBs | Partial: paste/CSV, no .xlsx or template | M4 |
+| Import from couriers that can list shipments | Done for Shipway; the Delhivery and Ekart APIs can't list shipments | — |
+| Shipment detail (EDD vs actual, map, POD, COD, notes, activity, label) | Partial: timeline and recipient | M5 |
+| Track (single and many AWBs) | Partial: single lookup | M6 |
+| Public tracking `/track/[id]` | Missing | M6 |
+| Exceptions engine and queue | Missing | M7 |
+| Product trace and export | Missing | M8 |
+| Couriers (counts, Sync now, webhook URL, errors, performance) | Partial | M9 |
+| Reports, Excel/CSV/PDF export, scheduled emails | Missing | M10 |
+| Notifications (templates, rules, log, providers) | Missing | M11 |
+| COD & Returns | Missing | M12 |
+| Settings (company, logo, SLA rules, no-scan hours, polling, time zone, demo removal) | Missing | M2 |
+| Users (invite, roles, deactivate) and audit log | Missing | M2 |
+| Demo seed (~300 shipments, is_demo) and "Remove demo data" | Partial: old seed, no is_demo | M3 |
+| Loading, empty and error states; responsive layout; docs | Partial | M14 |
+
+To-do (tick each module once it is committed):
+- [x] **M1 Database:**
+  - is_demo flags
+  - tables: exceptions and their notes, cod_records, rto_records, proof_of_delivery, sla_rules, shipment_notes
+  - notifications: templates, rules, outbox
+  - report_schedules, sync_runs
+  - new settings columns
+  - Storage buckets, Realtime, RPCs, RLS
+- [x] **M2 Settings, Users, audit log, branding:**
+  - Settings: company profile, logo, SLA rules, thresholds, time zone, demo removal
+  - Users: invite, roles, deactivate
+  - audit log viewer
+- [x] **M3 Demo seed:** `npm run seed:demo`, with is_demo set on every demo row
+- [x] **M4 Shipments:**
+  - list: search, filters, sorting, column choice, bulk actions
+  - create, edit, cancel, book with the courier, label, share link
+  - import from CSV/.xlsx with a template and an error report
+- [x] **M5 Shipment detail:** EDD vs actual, timeline with raw status, map, POD, COD, notes, activity
+- [x] **M6 Tracking:** Track page for many AWBs at once, and the public `/track/[id]` page
+- [x] **M7 Exceptions:** engine (cron) and queue
+- [x] **M8 Product trace:** search and export
+- [x] **M9 Couriers:** page additions and courier performance
+- [x] **M10 Reports:** reports, exports and schedules
+- [x] **M11 Notifications:**
+  - templates, rules and outbox
+  - email through Resend
+  - SMS and WhatsApp interfaces
+- [x] **M12 COD & Returns**
+- [x] **M13 Dashboard:** date ranges, charts, Realtime
+- [x] **M14 Finish:** loading and error states, responsive check, docs (README, ARCHITECTURE), full test pass
+
+Notes:
+- **Booking via courier APIs:** built from the official docs and unit-tested with the doc samples. It was not run live, because a real booking creates a real pickup.
+- **Done 2026-12-01:** all modules built; full pass green: `npm run check` (216 tests), `npm run build`,
+  `npm run check:pages`, `npm run smoke` and `npm run e2e` (12 browser tests incl. Remove demo data) against
+  the production build. Demo data was removed again after the test; reload with `npm run seed:demo`.
+- **Open (needs the user):** the Shipway token in `.env.local` equals the sample token printed in Shipway's
+  public API docs (a test account with one 2022 order), not the user's own account. Replace
+  `SHIPWAY_API_TOKEN` (base64 of "<email>:<License Key>" from Shipway → Profile → Manage profile) in
+  `.env.local` and Vercel. Booking settings per courier (Couriers page) are needed before API bookings.
+  `RESEND_API_KEY` / `EMAIL_FROM` for email. Merge this branch to main to make the new cron routes live
+  (the pg_cron jobs already call them; until then they get 404s).
+- **Company name:** set in Settings. The user's request left it as the placeholder "[Company name]".

@@ -3,6 +3,7 @@ import type { Database, Tables } from "@/lib/supabase/database.types";
 import { createConfiguredAdapter, getMapping } from "@/lib/couriers/registry";
 import { CourierError, CourierNotConfigured, type NormalizedStatus, type TrackingResult } from "@/lib/couriers/types";
 import { normalizeEvents, type EventSource } from "./normalize";
+import { eventsForChange, queueNotifications } from "@/server/notify/queue";
 import { deriveShipmentState, nextPollAt, pollRetryAt, type ShipmentState } from "./state";
 
 /**
@@ -17,7 +18,24 @@ type ShipmentForIngest = Pick<
   Tables<"shipments">,
   "id" | "current_status" | "current_status_at" | "edd" | "awb" | "dispatched_at" | "ship_to_city" | "ship_to_country"
 > &
-  Partial<Pick<Tables<"shipments">, "ship_to_name">>;
+  Partial<Pick<Tables<"shipments">, "ship_to_name" | "is_delayed" | "attempt_count">>;
+
+/** Polling interval from Settings, cached for 5 minutes per server instance. */
+let intervalCache: { minutes: number; until: number } | null = null;
+async function pollingInterval(db: Db): Promise<number> {
+  if (intervalCache && intervalCache.until > Date.now()) return intervalCache.minutes;
+  const { data } = await db.from("app_settings").select("polling_interval_minutes").maybeSingle();
+  intervalCache = { minutes: data?.polling_interval_minutes ?? 60, until: Date.now() + 5 * 60_000 };
+  return intervalCache.minutes;
+}
+
+/** Demo shipments have made-up AWBs: their tracking is never fetched from a real courier. */
+export class DemoShipmentError extends Error {
+  constructor() {
+    super("This is a demo shipment: its tracking is sample data and isn't fetched from the courier.");
+    this.name = "DemoShipmentError";
+  }
+}
 
 export interface IngestOutcome {
   received: number;
@@ -74,11 +92,24 @@ export async function ingestTrackingResult(
       ...state,
       ...fill,
       edd,
-      next_poll_at: nextPollAt(state.current_status, state.last_event_at, now),
+      next_poll_at: nextPollAt(state.current_status, state.last_event_at, now, await pollingInterval(db)),
       poll_error_count: 0,
     })
     .eq("id", shipment.id);
   if (updateError) throw new Error(`Updating shipment failed: ${updateError.message}`);
+
+  // Customer / team notifications for status changes (queued here, sent by the cron).
+  const events = eventsForChange(
+    { status: shipment.current_status, delayed: shipment.is_delayed ?? false, attempts: shipment.attempt_count ?? 0 },
+    { status: state.current_status, delayed: state.is_delayed, attempts: state.attempt_count },
+  );
+  if (events.length) {
+    try {
+      await queueNotifications(db, shipment.id, events);
+    } catch (e) {
+      console.error("[notify] queueing failed:", e instanceof Error ? e.message : e);
+    }
+  }
 
   return {
     received: result.events.length,
@@ -98,7 +129,7 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
   const { data: shipment, error } = await db
     .from("shipments")
     .select(
-      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_name, ship_to_city, ship_to_country, poll_error_count, courier:couriers(id, code, adapter_key, is_enabled, settings)",
+      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_name, ship_to_city, ship_to_country, poll_error_count, is_demo, is_delayed, attempt_count, courier:couriers(id, code, adapter_key, is_enabled, settings)",
     )
     .eq("id", shipmentId)
     .single();
@@ -106,6 +137,7 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
   const courier = shipment.courier;
   if (!courier) throw new Error("Shipment has no courier assigned");
   if (!shipment.awb) throw new Error("Shipment has no AWB yet");
+  if (shipment.is_demo) throw new DemoShipmentError();
 
   // A courier counts as enabled only when switched on AND its env variables are present.
   if (!courier.is_enabled) throw new CourierNotConfigured(courier.code, `Courier "${courier.code}" is disabled`);

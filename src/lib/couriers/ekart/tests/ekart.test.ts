@@ -267,7 +267,7 @@ describe("Ekart create shipment", () => {
     const { adapter, calls } = adapterWith(() => json(CREATE_RESPONSE));
     const err = await adapter.createShipment(INPUT).catch((e) => e);
     expect(err).toBeInstanceOf(CourierError);
-    for (const field of ["seller_name", "seller_gst_tin", "invoice_date", "tax_value", "consignee_gst_amount", "service"]) {
+    for (const field of ["seller_name", "seller_gst_tin", "tax_value", "consignee_gst_amount", "service"]) {
       expect(err.message).toContain(field);
     }
     expect(calls).toHaveLength(0);

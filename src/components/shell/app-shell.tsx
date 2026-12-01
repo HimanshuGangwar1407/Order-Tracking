@@ -7,6 +7,8 @@ import clsx from "clsx";
 import {
   AlertTriangle,
   Bell,
+  ClipboardList,
+  IndianRupee,
   FileBarChart,
   LayoutDashboard,
   LogOut,
@@ -19,6 +21,7 @@ import {
   Waypoints,
   X,
 } from "lucide-react";
+import { BrandMark } from "@/components/brand";
 import type { NavItem } from "./nav";
 
 const ICONS: Record<NavItem["icon"], typeof Package> = {
@@ -27,22 +30,25 @@ const ICONS: Record<NavItem["icon"], typeof Package> = {
   track: ScanSearch,
   exceptions: AlertTriangle,
   trace: Waypoints,
+  cod: IndianRupee,
   couriers: Truck,
   reports: FileBarChart,
   notifications: Bell,
   settings: Settings,
   users: Users,
+  audit: ClipboardList,
 };
 
 interface Props {
   brandName: string;
+  logoUrl: string | null;
   items: NavItem[];
   user: { name: string; email: string; roleLabel: string };
   signOutAction: () => Promise<void>;
   children: ReactNode;
 }
 
-export function AppShell({ brandName, items, user, signOutAction, children }: Props) {
+export function AppShell({ brandName, logoUrl, items, user, signOutAction, children }: Props) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
@@ -86,9 +92,7 @@ export function AppShell({ brandName, items, user, signOutAction, children }: Pr
 
   const brand = (
     <div className="flex h-14 items-center gap-2.5 border-b border-slate-200 px-5">
-      <div className="flex size-7 items-center justify-center rounded-lg bg-brand text-sm font-bold text-white">
-        {brandName.charAt(0)}
-      </div>
+      <BrandMark name={brandName} logoUrl={logoUrl} size="sm" />
       <span className="truncate text-sm font-semibold text-slate-900">{brandName}</span>
     </div>
   );
