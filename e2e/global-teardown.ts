@@ -11,6 +11,9 @@ export default async function globalTeardown() {
   await db.from("sync_runs").delete().eq("kind", "IMPORT").gte("started_at", info.startedAt).filter("details->>via", "eq", "remittance report");
   await db.from("shipments").delete().like("order_no", `E2E-${info.run}%`);
   await db.from("customers").delete().like("name", `E2E ${info.run}%`);
+  // Send a Parcel: saved receivers and the pickup address the tests created (after the shipments).
+  await db.from("receivers").delete().like("name", `E2E ${info.run}%`);
+  await db.from("pickup_addresses").delete().like("name", `E2E ${info.run}%`);
   await db.from("products").delete().like("sku", `E2E-${info.run}%`);
   await db.from("products").delete().eq("sku", "E2E product");
   // Import runs the report test created (they mention its made-up AWBs).

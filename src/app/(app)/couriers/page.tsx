@@ -171,6 +171,11 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
                       <Link href="/shipments/new?tab=awb" className="text-xs text-brand hover:underline">
                         Paste a list of AWBs
                       </Link>
+                      <Link href={`/couriers/${c.id}/rate-card`} className="text-xs text-brand hover:underline">
+                        Rate card (price fallback)
+                      </Link>
+                      {/* None of the three couriers documents a wallet / balance API (checked 2026-12-01). */}
+                      <span className="text-xs text-slate-500">Wallet balance: not available through {c.name}&apos;s API</span>
                     </div>
                   </div>
                   <div>

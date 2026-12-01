@@ -5,7 +5,12 @@ import type {
   CourierTrackingEvent,
   CreateShipmentInput,
   CreateShipmentResult,
+  ManifestResult,
+  PickupAddressInput,
   ProofOfDeliveryFile,
+  RateQuote,
+  RateRequest,
+  ServiceabilityResult,
   TrackingRequest,
   TrackingResult,
   WebhookTrackingUpdate,
@@ -17,10 +22,15 @@ import {
   cancelResponseSchema,
   createResponseSchema,
   createShipmentRequestSchema,
+  addressAckSchema,
   describeEkartError,
+  manifestResponseSchema,
+  rateV3ResponseSchema,
+  serviceabilityDetailSchema,
   serviceabilitySchema,
   trackResponseSchema,
   trackUpdatedWebhookSchema,
+  type EkartRateRow,
   type EkartTrackDetail,
   type EkartTrackResponse,
 } from "./types";
@@ -87,11 +97,70 @@ export function createEkartAdapter(config: AdapterConfig, options: EkartAdapterO
       label: true,
       // TODO(courier-docs): the spec has no proof-of-delivery endpoint.
       pod: false,
-      // /data/pricing/estimate exists but isn't wired up yet.
-      rates: false,
+      // POST /data/v3/serviceability: price breakdown and transit days (TAT).
+      rates: true,
+      serviceability: true,
+      // No pickup-scheduling endpoint in the spec (only a preferred dispatch date for shipments
+      // created with delayed_dispatch).
+      pickup: false,
+      manifest: true,
+      warehouses: true,
       // TODO(courier-docs): webhooks exist, but the spec doesn't say how the HMAC is sent
       // (header name, algorithm, encoding), so they can't be verified yet. Polling covers it.
       webhooks: false,
+    },
+
+    /**
+     * POST /data/v3/serviceability (Serviceability V3): forward charges (freight, fuel, COD, tax,
+     * total) and TAT min/max days, per service type. Note: it also answers for PINs Ekart doesn't
+     * serve (seen live), so serviceability comes from GET /api/v2/serviceability/{pincode}.
+     * Verified live (read-only) 2026-12-01.
+     */
+    async getRates(input: RateRequest): Promise<RateQuote[]> {
+      const cod = input.paymentType === "COD";
+      const quotes: RateQuote[] = [];
+      for (const serviceType of ["SURFACE", "EXPRESS"] as const) {
+        const body = {
+          pickupPincode: input.originPostalCode,
+          dropPincode: input.destination.postalCode,
+          length: String(Math.max(1, Math.ceil(input.parcel.lengthCm ?? 1))),
+          width: String(Math.max(1, Math.ceil(input.parcel.widthCm ?? 1))),
+          height: String(Math.max(1, Math.ceil(input.parcel.heightCm ?? 1))),
+          weight: String(Math.max(1, Math.round(input.parcel.weightKg * 1000))), // grams
+          paymentType: cod ? "COD" : "Prepaid",
+          serviceType,
+          invoiceAmount: String(input.declaredValue ?? input.codAmount ?? 0),
+          ...(cod ? { codAmount: String(input.codAmount ?? 0) } : {}),
+        };
+        const response = await authed({ method: "POST", url: `${baseUrl}/data/v3/serviceability`, body });
+        const rows = await readJson(response, rateV3ResponseSchema, "ekart", describeEkartError);
+        quotes.push(...ekartRatesToQuotes(rows, serviceType));
+      }
+      // Some accounts answer both service types with the same price and TAT: show it once.
+      return quotes.filter((q, i) => quotes.findIndex((o) => o.amount === q.amount && o.minDays === q.minDays && o.maxDays === q.maxDays) === i);
+    },
+
+    /** GET /api/v2/serviceability/{pincode} (Serviceability V2): COD, pickup, city and state. */
+    async checkServiceability(postalCode: string, paymentType?: "PREPAID" | "COD"): Promise<ServiceabilityResult> {
+      const response = await authed({ url: `${baseUrl}/api/v2/serviceability/${encodeURIComponent(postalCode)}` });
+      const body = await readJson(response, serviceabilityDetailSchema, "ekart", describeEkartError);
+      return ekartServiceability(body, paymentType);
+    },
+
+    /** POST /api/v2/address: registers a pickup / RTO address; booking then uses its alias. */
+    async registerPickupAddress(a: PickupAddressInput) {
+      const response = await authed({ method: "POST", url: `${baseUrl}/api/v2/address`, body: buildEkartAddress(a), retries: 0 });
+      const body = await readJson(response, addressAckSchema, "ekart", describeEkartError);
+      if (!body.status) throw new CourierError(`Ekart: ${body.remark ?? "address not registered"}`, "ekart", { retryable: false });
+      return { ref: body.alias || a.name, message: body.remark ?? "Address registered" };
+    },
+
+    /** POST /data/v2/generate/manifest {"ids": [...]} (max 100): returns a download URL. */
+    async createManifest({ awbs }: { awbs: string[]; orderNos: string[] }): Promise<ManifestResult> {
+      if (awbs.length > 100) throw new CourierError("Ekart manifest: at most 100 shipments at a time", "ekart", { retryable: false });
+      const response = await authed({ method: "POST", url: `${baseUrl}/data/v2/generate/manifest`, body: { ids: awbs }, retries: 0 });
+      const body = await readJson(response, manifestResponseSchema, "ekart", describeEkartError);
+      return { ref: String(body.manifestNumber), message: `Manifest ${body.manifestNumber}`, url: body.manifestDownloadUrl };
     },
 
     /** GET /api/v1/track/{id}: open API (no auth); accepts the Ekart tracking id or the WBN. */
@@ -310,4 +379,62 @@ function round2(n: number): number {
 
 function stripUndefined(obj: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
+}
+
+const num = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+/** v3 serviceability rows → quotes (pure: unit-tested with the live response shape). */
+export function ekartRatesToQuotes(rows: EkartRateRow[], serviceType: "SURFACE" | "EXPRESS"): RateQuote[] {
+  return rows
+    .filter((r) => r.forwardDeliveredCharges?.totalForwardDeliveredEstimate !== undefined)
+    .map((r) => {
+      const c = r.forwardDeliveredCharges!;
+      const label = serviceType === "EXPRESS" ? "Express" : "Surface";
+      return {
+        service: r.courierGroup ? `Ekart ${label} (${r.courierGroup})` : `Ekart ${label}`,
+        amount: num(c.totalForwardDeliveredEstimate),
+        currency: "INR",
+        minDays: r.tat?.min ?? null,
+        maxDays: r.tat?.max ?? null,
+        estimatedDays: r.tat?.max ?? r.tat?.min ?? null,
+        breakdown: { freight: num(c.forwardFreight), fuel: num(c.forwardFuelSurcharge), cod: num(c.codCharges), tax: num(c.deliveredTotalTax) },
+        includesTax: true,
+        bookingOptions: { service: serviceType },
+        notes: [],
+      };
+    });
+}
+
+/** v2 serviceability → result (pure). */
+export function ekartServiceability(body: { status: boolean; remark?: string | null; details?: { cod?: boolean | null; max_cod_amount?: number | null; forward_pickup?: boolean | null; forward_drop?: boolean | null; city?: string | null; state?: string | null } | null }, paymentType?: "PREPAID" | "COD"): ServiceabilityResult {
+  const d = body.details ?? {};
+  const drop = body.status && d.forward_drop !== false;
+  const ok = paymentType === "COD" ? drop && d.cod !== false : drop;
+  return {
+    serviceable: ok,
+    cod: d.cod ?? null,
+    pickup: d.forward_pickup ?? null,
+    maxCodAmount: d.max_cod_amount ?? null,
+    city: d.city ?? null,
+    state: d.state ?? null,
+    message: ok ? (body.remark ?? "Serviceable") : paymentType === "COD" && drop ? "No COD at this PIN" : (body.remark ?? "Not serviceable"),
+  };
+}
+
+/** Our pickup address → Ekart "Add an Address" body (location schema). */
+export function buildEkartAddress(a: PickupAddressInput): Record<string, unknown> {
+  const digits = a.phone.replace(/\D/g, "").slice(-10);
+  return {
+    alias: a.name,
+    phone: Number(digits),
+    address_line1: a.address1,
+    address_line2: a.address2 ?? null,
+    pincode: Number(a.postalCode),
+    city: a.city,
+    state: a.state,
+    country: "India",
+  };
 }

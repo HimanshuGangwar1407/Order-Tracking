@@ -144,6 +144,15 @@ export interface RateRequest {
   parcel: Parcel;
   paymentType: "PREPAID" | "COD";
   declaredValue?: number;
+  codAmount?: number | null;
+}
+
+export interface RateBreakdown {
+  freight?: number;
+  cod?: number;
+  fuel?: number;
+  tax?: number;
+  other?: number;
 }
 
 export interface RateQuote {
@@ -151,6 +160,73 @@ export interface RateQuote {
   amount: number;
   currency: string;
   estimatedDays?: number | null;
+  /** Transit days range when the courier gives one (Ekart TAT min/max). */
+  minDays?: number | null;
+  maxDays?: number | null;
+  breakdown?: RateBreakdown;
+  /** Whether `amount` includes GST (null: the courier doesn't say). */
+  includesTax?: boolean | null;
+  chargedWeightKg?: number | null;
+  zone?: string | null;
+  /** What booking needs to pick this exact service, e.g. Shipway carrier_id or Ekart service. */
+  bookingOptions?: Record<string, unknown>;
+  notes?: string[];
+}
+
+/** PIN serviceability for delivery (and pickup, where the courier says). */
+export interface ServiceabilityResult {
+  serviceable: boolean;
+  cod?: boolean | null;
+  pickup?: boolean | null;
+  maxCodAmount?: number | null;
+  city?: string | null;
+  state?: string | null;
+  message?: string | null;
+}
+
+/** One of our pickup locations (warehouses), as registered with couriers. */
+export interface PickupAddressInput {
+  name: string;
+  companyName: string;
+  contactName: string;
+  phone: string;
+  email?: string | null;
+  address1: string;
+  address2?: string | null;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+  gstin?: string | null;
+}
+
+export interface PickupRequest {
+  /** yyyy-mm-dd, India time. */
+  date: string;
+  /** HH:mm, India time. */
+  time: string;
+  /** HH:mm: when the pickup location closes (Shipway asks for it). */
+  closeTime?: string;
+  packageCount: number;
+  /** How the pickup address is known to this courier (Delhivery name, Shipway warehouse id). */
+  locationRef: string;
+  returnLocationRef?: string;
+  paymentType: "PREPAID" | "COD";
+  awbs: string[];
+  orderNos: string[];
+  bookingOptions?: Record<string, unknown>;
+}
+
+export interface PickupResult {
+  ref: string | null;
+  message: string;
+}
+
+export interface ManifestResult {
+  ref: string | null;
+  message: string;
+  /** A downloadable manifest, when the courier returns one. */
+  url?: string | null;
 }
 
 export interface WebhookRequest {
@@ -177,6 +253,11 @@ export interface AdapterCapabilities {
   label: boolean;
   rates: boolean;
   webhooks: boolean;
+  serviceability?: boolean;
+  pickup?: boolean;
+  manifest?: boolean;
+  /** Pickup addresses can be registered through the API. */
+  warehouses?: boolean;
 }
 
 /**
@@ -213,6 +294,12 @@ export interface CarrierAdapter {
   getProofOfDelivery(awb: string): Promise<ProofOfDelivery | null>;
   getLabel(awb: string): Promise<ProofOfDeliveryFile>;
   getRates?(input: RateRequest): Promise<RateQuote[]>;
+  checkServiceability?(postalCode: string, paymentType?: "PREPAID" | "COD"): Promise<ServiceabilityResult>;
+  registerPickupAddress?(address: PickupAddressInput): Promise<{ ref: string; message: string }>;
+  /** Pickup addresses already registered in the courier account (to link instead of creating). */
+  listPickupAddresses?(): Promise<{ ref: string; name: string; postalCode: string; isDefault?: boolean }[]>;
+  schedulePickup?(request: PickupRequest): Promise<PickupResult>;
+  createManifest?(request: { awbs: string[]; orderNos: string[] }): Promise<ManifestResult>;
 
   verifyWebhook?(request: WebhookRequest): Promise<boolean>;
   parseWebhook?(request: WebhookRequest): Promise<WebhookTrackingUpdate[]>;

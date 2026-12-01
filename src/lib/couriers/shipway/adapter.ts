@@ -1,10 +1,10 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { courierFetch, readJson } from "../http";
 import { parseIndiaTime } from "../time";
-import type { AdapterConfig, CarrierAdapter, CreateShipmentInput, CreateShipmentResult, CourierTrackingEvent, TrackingRequest, TrackingResult, WebhookRequest, WebhookTrackingUpdate } from "../types";
+import type { AdapterConfig, CarrierAdapter, CreateShipmentInput, CreateShipmentResult, CourierTrackingEvent, ManifestResult, PickupAddressInput, PickupRequest, PickupResult, RateQuote, RateRequest, ServiceabilityResult, TrackingRequest, TrackingResult, WebhookRequest, WebhookTrackingUpdate } from "../types";
 import { CourierError, CourierNotConfigured, defineCourier, NotImplementedByAdapter } from "../types";
 import { isShipwayDelivered, SHIPWAY_STATUS_LABELS, shipwayStatusMap } from "./status-map";
-import { cancelResponseSchema, pincodeResponseSchema, pushOrderResponseSchema, trackResponseSchema, webhookSchema, type ShipwayTrackItem, type ShipwayWebhook } from "./types";
+import { cancelResponseSchema, manifestResponseSchema, pickupResponseSchema, pincodeResponseSchema, pushOrderResponseSchema, rateResponseSchema, trackResponseSchema, warehouseCreateResponseSchema, warehousesResponseSchema, webhookSchema, type ShipwayTrackItem, type ShipwayWebhook } from "./types";
 
 /**
  * Shipway (shipping aggregator). Sources: docs/couriers/shipway/README.md.
@@ -50,8 +50,95 @@ export function createShipwayAdapter(config: AdapterConfig, options: ShipwayAdap
       // "label by AWB" endpoint, so later downloads use the stored copy.
       label: false,
       pod: false,
-      rates: false,
+      rates: true,
       webhooks: true,
+      serviceability: true,
+      pickup: true,
+      manifest: true,
+      warehouses: true,
+    },
+
+    /**
+     * GET /api/getshipwaycarrierrates (docs "Carrier Rates"): one quote per carrier on the account.
+     * Query names as in the documented URL (fromPincode, toPincode, paymentType); weight in kg,
+     * sizes in cm, cummulativePrice = COD amount (mandatory for cod). Shipway doesn't say whether
+     * the charges include GST, and gives no delivery time. Verified live (read-only) 2026-12-01.
+     */
+    async getRates(input: RateRequest): Promise<RateQuote[]> {
+      const cod = input.paymentType === "COD";
+      const q = new URLSearchParams({
+        fromPincode: input.originPostalCode,
+        toPincode: input.destination.postalCode,
+        paymentType: cod ? "cod" : "prepaid",
+        weight: String(Math.max(0.1, Math.round(input.parcel.weightKg * 100) / 100)),
+        ...(input.parcel.lengthCm ? { length: String(Math.ceil(input.parcel.lengthCm)) } : {}),
+        ...(input.parcel.widthCm ? { breadth: String(Math.ceil(input.parcel.widthCm)) } : {}),
+        ...(input.parcel.heightCm ? { height: String(Math.ceil(input.parcel.heightCm)) } : {}),
+        ...(cod ? { cummulativePrice: String(Math.round(input.codAmount ?? input.declaredValue ?? 0)) } : {}),
+      });
+      const response = await courierFetch({ courier: "shipway", url: `${baseUrl}/api/getshipwaycarrierrates?${q}`, headers: authHeader, fetch: options.fetch });
+      const body = await readJson(response, rateResponseSchema, "shipway", describeShipwayError);
+      return shipwayRatesToQuotes(body.rate_card ?? []);
+    },
+
+    /** GET /api/pincodeserviceable?pincode=&payment_type=P|C: carriers serving the PIN. */
+    async checkServiceability(postalCode: string, paymentType?: "PREPAID" | "COD"): Promise<ServiceabilityResult> {
+      const q = new URLSearchParams({ pincode: postalCode, ...(paymentType ? { payment_type: paymentType === "COD" ? "C" : "P" } : {}) });
+      const response = await courierFetch({ courier: "shipway", url: `${baseUrl}/api/pincodeserviceable?${q}`, headers: authHeader, fetch: options.fetch });
+      const body = await readJson(response, pincodeResponseSchema, "shipway", describeShipwayError);
+      const carriers = Array.isArray(body.message) ? body.message.length : 0;
+      return {
+        serviceable: carriers > 0,
+        cod: paymentType === "COD" ? carriers > 0 : null,
+        message: carriers ? `${carriers} carrier option${carriers === 1 ? "" : "s"}` : typeof body.message === "string" ? body.message : "No carrier serves this PIN",
+      };
+    },
+
+    /** GET /api/getwarehouses: link an existing Shipway warehouse instead of creating a duplicate. */
+    async listPickupAddresses() {
+      const response = await courierFetch({ courier: "shipway", url: `${baseUrl}/api/getwarehouses`, headers: authHeader, fetch: options.fetch });
+      const body = await readJson(response, warehousesResponseSchema, "shipway", describeShipwayError);
+      if (!body.message || typeof body.message !== "object" || Array.isArray(body.message)) return [];
+      return Object.values(body.message).map((w) => ({ ref: w.warehouse_id, name: w.title ?? w.warehouse_id, postalCode: w.pincode ?? "", isDefault: String(w.default) === "1" }));
+    },
+
+    /** POST /api/warehouse/ (docs "Create Warehouse"): returns warehouse_response.warehouse_id. */
+    async registerPickupAddress(a: PickupAddressInput) {
+      const response = await courierFetch({ courier: "shipway", method: "POST", url: `${baseUrl}/api/warehouse/`, headers: authHeader, body: buildShipwayWarehouse(a), retries: 0, fetch: options.fetch });
+      const body = await readJson(response, warehouseCreateResponseSchema, "shipway", describeShipwayError);
+      const id = body.warehouse_response && !Array.isArray(body.warehouse_response) ? body.warehouse_response.warehouse_id : null;
+      if (!id) throw new CourierError(`Shipway: ${body.message ?? "warehouse not created"}`, "shipway", { retryable: false });
+      return { ref: id, message: body.message ?? "Warehouse created" };
+    },
+
+    /** POST /api/createpickup/ (docs "Pickup Create"). */
+    async schedulePickup(req: PickupRequest): Promise<PickupResult> {
+      const carrierId = req.bookingOptions?.carrier_id;
+      if (!carrierId) throw new CourierError("Shipway pickup: the carrier (carrier_id) of the booking is needed", "shipway", { retryable: false });
+      const payload = {
+        // The docs table says yyyy-dd-mm, the docs example is yyyy-mm-dd ("2019-10-16"): the example is followed.
+        pickup_date: req.date,
+        pickup_time: req.time,
+        office_close_time: req.closeTime ?? "18:00",
+        package_count: String(req.packageCount),
+        carrier_id: String(carrierId),
+        warehouse_id: req.locationRef,
+        return_warehouse_id: req.returnLocationRef ?? req.locationRef,
+        payment_type: req.paymentType === "COD" ? "C" : "P",
+        order_ids: req.orderNos,
+      };
+      const response = await courierFetch({ courier: "shipway", method: "POST", url: `${baseUrl}/api/createpickup/`, headers: authHeader, body: payload, retries: 0, fetch: options.fetch });
+      const body = await readJson(response, pickupResponseSchema, "shipway", describeShipwayError);
+      return shipwayPickupResult(body);
+    },
+
+    /** POST /api/Createmanifest/ {"order_ids": [...]} (docs "Create Order Manifest"). */
+    async createManifest({ orderNos }: { awbs: string[]; orderNos: string[] }): Promise<ManifestResult> {
+      const response = await courierFetch({ courier: "shipway", method: "POST", url: `${baseUrl}/api/Createmanifest/`, headers: authHeader, body: { order_ids: orderNos }, retries: 0, fetch: options.fetch });
+      const body = await readJson(response, manifestResponseSchema, "shipway", describeShipwayError);
+      if (body.status !== true && body.success !== true) throw new CourierError(`Shipway manifest: ${body.message ?? "not created"}`, "shipway", { retryable: false });
+      const ref = body["manifest ids"];
+      return { ref: ref === null || ref === undefined ? null : String(ref), message: body.message ?? "Manifest created" };
     },
 
     /** GET /api/tracking?awb_numbers=<awb>&tracking_history=1 */
@@ -184,7 +271,9 @@ export function createShipwayAdapter(config: AdapterConfig, options: ShipwayAdap
 
 /** Shared create-shipment input → Shipway's documented v2orders fields (defaults merged in). */
 export function buildShipwayOrderPayload(input: CreateShipmentInput, defaults: Record<string, unknown>) {
-  if (!defaults.warehouse_id || !defaults.return_warehouse_id) {
+  // The pickup address (courierOptions) or the courier's booking settings give the warehouses.
+  const merged = { ...defaults, ...(input.courierOptions ?? {}) };
+  if (!merged.warehouse_id || !merged.return_warehouse_id) {
     throw new CourierError(
       'Shipway booking: set "warehouse_id" and "return_warehouse_id" (from Shipway → Warehouses) in the Shipway booking settings on the Couriers page',
       "shipway",
@@ -345,4 +434,53 @@ export function shipwayStatusLabel(status: string, carrierStatus?: string | null
       .join(" ");
   }
   return carrierStatus?.trim() || s;
+}
+
+/** Shipway rate card → quotes (pure: unit-tested with the live response shape). */
+export function shipwayRatesToQuotes(rows: { carrier_id: string; courier_name: string; delivery_charge: number; rto_charge?: number | null; cod_charges?: number | null; charged_weight?: number | null; zone?: string | number | null }[]): RateQuote[] {
+  return rows
+    .filter((r) => Number.isFinite(r.delivery_charge))
+    .map((r) => {
+      const cod = r.cod_charges ?? 0;
+      return {
+        service: r.courier_name,
+        amount: Math.round((r.delivery_charge + cod) * 100) / 100,
+        currency: "INR",
+        breakdown: { freight: r.delivery_charge, ...(cod ? { cod } : {}) },
+        includesTax: null,
+        chargedWeightKg: r.charged_weight ?? null,
+        zone: r.zone === null || r.zone === undefined ? null : String(r.zone),
+        bookingOptions: { carrier_id: r.carrier_id },
+        // includesTax null already shows "GST not stated" next to the price.
+        notes: r.rto_charge ? [`RTO charge if returned: ₹${r.rto_charge}`] : [],
+      };
+    });
+}
+
+/** Shipway's pickup answer: "error" set means it wasn't created (only error samples are documented). */
+export function shipwayPickupResult(body: { success?: unknown; error?: unknown; message?: unknown } & Record<string, unknown>): PickupResult {
+  const message = typeof body.message === "string" ? body.message : body.message ? JSON.stringify(body.message) : "";
+  const failed = body.error !== undefined && body.error !== null && body.error !== false && body.error !== "" && String(body.error) !== "0";
+  if (failed) throw new CourierError(`Shipway pickup: ${message || "not scheduled"}`, "shipway", { retryable: false });
+  const ref = body.pickup_id ?? body.pickup_request_id ?? null;
+  return { ref: ref === null ? null : String(ref), message: message || "Pickup requested" };
+}
+
+/** Our pickup address → Shipway "Create Warehouse" body (documented fields only). */
+export function buildShipwayWarehouse(a: PickupAddressInput): Record<string, unknown> {
+  const digits = a.phone.replace(/\D/g, "").slice(-10);
+  return {
+    title: a.name,
+    company: a.companyName,
+    contact_person_name: a.contactName,
+    email: a.email ?? "",
+    phone: `+91-${digits}`,
+    address_1: a.address1,
+    address_2: a.address2 ?? "",
+    city: a.city,
+    state: a.state,
+    country: a.country || "IN",
+    pincode: a.postalCode,
+    ...(a.gstin ? { gst_no: a.gstin } : {}),
+  };
 }

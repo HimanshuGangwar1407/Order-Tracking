@@ -244,3 +244,18 @@ Notes:
   `20261201000008_cod_cron` go out with the deploy (ask the user first).
 - `npm run cron:cod` runs the reconciliation locally. No real remittance reports uploaded yet, so all
   delivered COD shows as pending.
+
+## Send a Parcel (branch `feature/ship-and-compare-rates`, 2026-12-01)
+- `/send` (single parcel), `/send/bulk` (CSV), `/settings/pickup-addresses`, `/couriers/[id]/rate-card`.
+  Domain code in `src/server/shipping/` (quotes, rank, rate-card, weight, book, operations, mode, bulk).
+- Live rates from all three (read-only, verified live): Shipway `getshipwaycarrierrates` (one row per carrier,
+  no days), Delhivery invoice charges (Surface only, incl. GST, no COD charge, no days), Ekart
+  `/data/v3/serviceability` (charges + TAT; its PIN check is `/api/v2/serviceability/{pin}` because v3 answers
+  for unserviceable PINs too). Rate cards are the fallback and give days where the API gives none.
+- **Test mode** (`app_settings.test_mode`, default ON): quotes stay live; booking / pickup / manifest /
+  register go to Delhivery staging when `DELHIVERY_STAGING_API_TOKEN` is set, else are simulated (TEST AWB,
+  `is_test` + `is_demo`). A shipment's own `is_test` decides later pickups/manifests, not the current setting.
+- Pickup addresses must be linked/registered per courier (`pickup_addresses.registrations`): Shipway
+  warehouse id, Delhivery warehouse name, Ekart alias (Ekart also needs GSTIN + category of goods).
+- No courier documents wallet balance, insurance or (Ekart) pickup scheduling.
+- Run server modules from scripts with `NODE_OPTIONS=--conditions=react-server` (they import `server-only`).

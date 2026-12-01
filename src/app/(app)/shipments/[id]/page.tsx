@@ -22,6 +22,7 @@ import { daysInTransit } from "@/server/tracking/state";
 import { RTO_REASONS } from "@/lib/returns";
 import { CodPanel, NotesPanel, PodForm, ReportException, RtoPanel, ShipmentActions } from "./detail-panels";
 import { RefreshTrackingButton } from "./refresh-button";
+import { BookingActions } from "@/app/(app)/send/booking-panel";
 
 export const metadata: Metadata = { title: "Shipment" };
 export const maxDuration = 60;
@@ -79,6 +80,7 @@ export default async function ShipmentDetailPage({ params, searchParams }: PageP
   ]);
   const names = new Map((people ?? []).map((p) => [p.id, p.full_name || p.email]));
   const aggregatorName = s.aggregator_courier_id ? ((await db.from("couriers").select("name").eq("id", s.aggregator_courier_id).maybeSingle()).data?.name ?? null) : null;
+  const pickupName = s.pickup_address_id ? ((await db.from("pickup_addresses").select("name").eq("id", s.pickup_address_id).maybeSingle()).data?.name ?? null) : null;
 
   const transitDays = daysInTransit(s.dispatched_at, s.delivered_at);
   const unmapped = s.events.filter((e) => !e.status).length;
@@ -115,7 +117,11 @@ export default async function ShipmentDetailPage({ params, searchParams }: PageP
               <h1 className="text-xl font-semibold tracking-tight text-slate-900">{s.awb ?? "No AWB yet"}</h1>
               <StatusBadge status={s.current_status} />
               {s.is_delayed && s.current_status !== "DELAYED" ? <StatusBadge status="DELAYED" /> : null}
-              {s.is_demo ? (
+              {s.is_test ? (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900" title="Booked in test mode: no real booking with the courier.">
+                  TEST
+                </span>
+              ) : s.is_demo ? (
                 <span className="rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-xs text-slate-500" title="Sample data: tracking isn't fetched from the courier.">
                   Demo data
                 </span>
@@ -144,6 +150,25 @@ export default async function ShipmentDetailPage({ params, searchParams }: PageP
           </div>
         </div>
       </div>
+
+      {s.booked_at ? (
+        <Card title="Booking">
+          <div className="grid gap-4 lg:grid-cols-[1fr_auto]">
+            <DefinitionList
+              items={[
+                ["Booked", `${formatDateTime(s.booked_at, tz)}${s.is_test ? " (test mode: not a real booking)" : ""}`],
+                ["Price quoted", s.booking_price !== null ? `${formatMoney(s.booking_price, "INR")}${(s.booking_quote as { source?: string } | null)?.source === "rate_card" ? " (rate-card estimate)" : ""} · ${(s.booking_quote as { service?: string } | null)?.service ?? ""}` : null],
+                ["Pickup from", pickupName],
+                ["Boxes", s.boxes > 1 ? String(s.boxes) : null],
+                ["Fragile", s.is_fragile ? "Yes" : null],
+                ["Pickup", s.pickup_status ? `${s.pickup_status.toLowerCase()}${s.pickup_scheduled_at ? ` for ${formatDateTime(s.pickup_scheduled_at, tz)}` : ""}${s.pickup_ref ? ` · ref ${s.pickup_ref}` : ""}` : "Not scheduled"],
+                ["Manifest", s.manifest_ref],
+              ]}
+            />
+            <BookingActions id={s.id} canBook={canWrite} pickupStatus={s.pickup_status} manifestRef={s.manifest_ref} cancelled={s.current_status === "CANCELLED"} />
+          </div>
+        </Card>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {[
