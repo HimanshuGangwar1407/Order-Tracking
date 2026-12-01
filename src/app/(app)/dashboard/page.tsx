@@ -80,9 +80,9 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const perDay = (perDayRes.data ?? []).map((d) => ({ day: d.day, label: new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(new Date(`${d.day}T12:00:00Z`)), total: Number(d.total) }));
   const counts = new Map<string, number>();
   for (const s of statusRes.data ?? []) counts.set(s.current_status, (counts.get(s.current_status) ?? 0) + 1);
-  const statusBars = NORMALIZED_STATUSES.filter((s) => counts.get(s)).map((s) => ({ name: STATUS_META[s].label, value: counts.get(s)!, tone: STATUS_META[s].tone }));
+  const statusBars = NORMALIZED_STATUSES.filter((s) => counts.get(s)).map((s) => ({ name: STATUS_META[s].label, value: counts.get(s)!, tone: STATUS_META[s].tone, href: qs(s) }));
   const perf = perfRes.data ?? [];
-  const courierBars = perf.map((c) => ({ name: c.courier_name, value: Number(c.total) })).sort((a, b) => b.value - a.value);
+  const courierBars = perf.map((c) => ({ name: c.courier_name, value: Number(c.total), href: `/shipments?${new URLSearchParams({ courier: c.courier_id, from: p.from, to: p.to })}` })).sort((a, b) => b.value - a.value);
   const onTimeBars = perf.filter((c) => Number(c.delivered_with_edd) > 0).map((c) => ({ name: c.courier_name, value: Math.round((Number(c.on_time) / Number(c.delivered_with_edd)) * 100) }));
   const overallOnTime = n("delivered_with_edd") ? Math.round((n("on_time_delivered") / n("delivered_with_edd")) * 100) : null;
   const nothingAtAll = (anyRes.count ?? 0) === 0;
