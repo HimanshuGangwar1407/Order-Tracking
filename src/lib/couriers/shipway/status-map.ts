@@ -69,6 +69,23 @@ const codes: Record<string, NormalizedStatus> = {
   RDEL: "DELIVERED", // return delivered to us (reverse pickup complete)
   RCAN: "CANCELLED",
   RCLO: "CANCELLED",
+  // The Tracking API (api/tracking) returns `shipment_status` in words, not the codes above.
+  // These are the values seen on a live account (2026-12-01); matched case-insensitively.
+  "AWB ASSIGNED": "CREATED",
+  "OUT FOR PICKUP": "PICKUP_SCHEDULED",
+  "PICKUP EXCEPTION": "ON_HOLD",
+  "PICKED UP": "PICKED_UP",
+  "IN TRANSIT": "IN_TRANSIT",
+  "OUT FOR DELIVERY": "OUT_FOR_DELIVERY",
+  UNDELIVERED: "DELIVERY_FAILED",
+  DELIVERED: "DELIVERED",
+  "RTO IN TRANSIT": "RTO_INITIATED",
+  "RTO DELIVERED": "RTO_DELIVERED",
+  CANCELED: "CANCELLED",
+  CANCELLED: "CANCELLED",
 };
+
+/** True when a Shipway status (code or word form) means delivered to the consignee. */
+export const isShipwayDelivered = (status: string | null | undefined) => /^(DEL|DELIVERED)$/i.test((status ?? "").trim());
 
 export const shipwayStatusMap = defineMapping({ courier: "shipway", codes });

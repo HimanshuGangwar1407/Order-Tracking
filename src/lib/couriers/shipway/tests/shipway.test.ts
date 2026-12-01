@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mapRawStatus } from "../../mapping";
 import { CourierError, NORMALIZED_STATUSES } from "../../types";
 import { normalizeEvents } from "@/server/tracking/normalize";
-import { createShipwayAdapter, shipwayTrackToEvents } from "../adapter";
+import { createShipwayAdapter, shipwayStatusLabel, shipwayTrackToEvents } from "../adapter";
 import { SHIPWAY_NO_STATUS_CODES, SHIPWAY_STATUS_LABELS, shipwayStatusMap } from "../status-map";
 import { trackResponseSchema } from "../types";
 
@@ -283,5 +283,39 @@ describe("Shipway test connection", () => {
 
   it("needs the token and base URL", () => {
     expect(() => createShipwayAdapter({ credentials: { baseUrl: BASE }, settings: {} })).toThrow(/SHIPWAY_API_TOKEN/);
+  });
+});
+
+describe("Shipway Tracking API word statuses (seen on a live account)", () => {
+  const cases: [string, string][] = [
+    ["AWB ASSIGNED", "CREATED"],
+    ["OUT FOR PICKUP", "PICKUP_SCHEDULED"],
+    ["PICKUP EXCEPTION", "ON_HOLD"],
+    ["PICKED UP", "PICKED_UP"],
+    ["IN TRANSIT", "IN_TRANSIT"],
+    ["OUT FOR DELIVERY", "OUT_FOR_DELIVERY"],
+    ["UNDELIVERED", "DELIVERY_FAILED"],
+    ["DELIVERED", "DELIVERED"],
+    ["RTO IN TRANSIT", "RTO_INITIATED"],
+    ["RTO DELIVERED", "RTO_DELIVERED"],
+    ["CANCELED", "CANCELLED"],
+  ];
+  it.each(cases)("%s → %s", (rawCode, expected) => {
+    expect(mapRawStatus(shipwayStatusMap, { rawCode, rawStatus: shipwayStatusLabel(rawCode, "Approved") })).toBe(expected);
+  });
+
+  it("labels word statuses readably and keeps documented labels for codes", () => {
+    expect(shipwayStatusLabel("RTO IN TRANSIT", "Approved")).toBe("RTO In Transit");
+    expect(shipwayStatusLabel("DELIVERED", "Approved")).toBe("Delivered");
+    expect(shipwayStatusLabel("DEL", null)).toBe("Delivered");
+  });
+
+  it("a delivered response with word status gives the POD receiver and a DELIVERED event", async () => {
+    const body = [{ awb: "W1", tracking_details: { shipment_status: "DELIVERED", shipment_details: [{ current_status: "Approved", delivered_to: "Front desk", delivered_date: "2026-11-28 14:05:00" }], shipment_track_activities: [] } }];
+    const adapter = createShipwayAdapter({ credentials: { apiToken: "dGVzdDp0ZXN0", baseUrl: "https://shipway.test" }, settings: {} }, { fetch: (async () => new Response(JSON.stringify(body), { status: 200 })) as typeof fetch });
+    const r = await adapter.getTracking({ awb: "W1" });
+    expect(r.pod?.receiverName).toBe("Front desk");
+    const last = r.events.at(-1)!;
+    expect(mapRawStatus(shipwayStatusMap, last)).toBe("DELIVERED");
   });
 });
