@@ -145,6 +145,57 @@ test.describe("Admin", () => {
     await ctx.close();
   });
 
+  test("add a user with a password, then set a new one (no emails, password never logged)", async ({ page, browser }) => {
+    const i = info();
+    const email = `e2e-${i.run}-added@example.com`;
+    const first = `First-${i.run}-Pw1`;
+    const second = `Second-${i.run}-Pw2`;
+    await page.goto("/users");
+    await page.getByLabel("Name").first().fill(`E2E ${i.run} Added`);
+    await page.getByLabel("Email").first().fill(email);
+    await page.getByLabel("Role").first().selectOption("sales");
+    await page.getByLabel("Password", { exact: true }).fill(first);
+    await page.getByRole("button", { name: "Add user" }).click();
+    await expect(page.getByText(`${email} can now sign in with the password you set`)).toBeVisible();
+
+    const signInAs = async (password: string) => {
+      const ctx = await browser.newContext();
+      const p = await ctx.newPage();
+      await p.goto("/login");
+      await p.fill("#email", email);
+      await p.fill("#password", password);
+      await p.click("button[type=submit]");
+      const ok = await p.waitForURL(/\/dashboard/, { timeout: 15_000 }).then(() => true, () => false);
+      await ctx.close();
+      return ok;
+    };
+    expect(await signInAs(first)).toBe(true);
+
+    await page.reload();
+    const row = page.locator("tr", { hasText: email });
+    await row.getByRole("button", { name: "Set password" }).click();
+    await row.getByLabel(`New password for ${email}`).fill(second);
+    await row.getByRole("button", { name: "Save password" }).click();
+    await expect(row.getByText("New password set.")).toBeVisible();
+    expect(await signInAs(first)).toBe(false);
+    expect(await signInAs(second)).toBe(true);
+
+    const { data: logged } = await adminDb().from("audit_log").select("action, meta, before, after").eq("actor_id", i.admin.id);
+    const text = JSON.stringify(logged);
+    expect(text).toContain("user.password_set");
+    expect(text).not.toContain(first);
+    expect(text).not.toContain(second);
+  });
+
+  test("login has no self-service reset: it points to an administrator", async ({ browser }) => {
+    const ctx = await browser.newContext();
+    const p = await ctx.newPage();
+    await p.goto("/login?reset=1");
+    await expect(p.getByText(/Ask an administrator/)).toBeVisible();
+    await expect(p.getByRole("button", { name: /reset link/i })).toHaveCount(0);
+    await ctx.close();
+  });
+
   test("settings save", async ({ page }) => {
     await page.goto("/settings");
     await page.getByRole("button", { name: "Save tracking settings" }).click();

@@ -12,6 +12,14 @@ export default async function globalTeardown() {
   await db.from("products").delete().eq("sku", "E2E product");
   // Import runs the report test created (they mention its made-up AWBs).
   await db.from("sync_runs").delete().eq("kind", "IMPORT").gte("started_at", info.startedAt).filter("details->>via", "eq", "report upload");
+  // Users the "add a user" test created.
+  const { data: listed } = await db.auth.admin.listUsers({ perPage: 1000 });
+  for (const u of listed?.users ?? []) {
+    if (u.email?.startsWith(`e2e-${info.run}-added`)) {
+      await db.from("audit_log").delete().eq("actor_id", u.id);
+      await db.auth.admin.deleteUser(u.id);
+    }
+  }
   for (const u of [info.admin, info.management]) {
     await db.from("audit_log").delete().eq("actor_id", u.id);
     await db.auth.admin.deleteUser(u.id);
