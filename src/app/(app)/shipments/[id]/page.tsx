@@ -27,6 +27,7 @@ export const metadata: Metadata = { title: "Shipment" };
 export const maxDuration = 60;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SOURCE_TEXT: Record<string, string> = { shipway: "imported from Shipway", delhivery: "imported from Delhivery", ekart: "imported from Ekart", report: "imported from a courier report", awb_list: "added from an AWB list", spreadsheet: "imported from a spreadsheet" };
 const FINAL = new Set(["DELIVERED", "RTO_DELIVERED", "CANCELLED", "LOST"]);
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
 
@@ -75,6 +76,7 @@ export default async function ShipmentDetailPage({ params, searchParams }: PageP
     ),
   ]);
   const names = new Map((people ?? []).map((p) => [p.id, p.full_name || p.email]));
+  const aggregatorName = s.aggregator_courier_id ? ((await db.from("couriers").select("name").eq("id", s.aggregator_courier_id).maybeSingle()).data?.name ?? null) : null;
 
   const transitDays = daysInTransit(s.dispatched_at, s.delivered_at);
   const unmapped = s.events.filter((e) => !e.status).length;
@@ -121,6 +123,9 @@ export default async function ShipmentDetailPage({ params, searchParams }: PageP
               {s.courier?.name ?? "No courier"} · Order {s.order_no}
               {s.invoice_no ? ` · Invoice ${s.invoice_no}` : ""}
               {s.booked_via_api ? " · booked via courier API" : ""}
+              {s.aggregator_courier_id && s.aggregator_courier_id !== s.courier_id ? ` · booked via ${aggregatorName ?? "aggregator"}${s.aggregator_ref ? ` (order ${s.aggregator_ref})` : ""}` : ""}
+              {s.carrier_name && s.carrier_name.toLowerCase() !== (s.courier?.name ?? "").toLowerCase() ? ` · carried by ${s.carrier_name}` : ""}
+              {SOURCE_TEXT[s.source] ? ` · ${SOURCE_TEXT[s.source]}` : ""}
             </p>
           </div>
           <div className="flex flex-col items-end gap-2">

@@ -49,7 +49,7 @@ export async function ingestTrackingResult(
   db: Db,
   shipment: ShipmentForIngest,
   adapterKey: string,
-  result: Pick<TrackingResult, "events" | "edd" | "consignee">,
+  result: Pick<TrackingResult, "events" | "edd" | "consignee" | "pod">,
   source: EventSource,
   now: Date = new Date(),
 ): Promise<IngestOutcome> {
@@ -98,6 +98,19 @@ export async function ingestTrackingResult(
     .eq("id", shipment.id);
   if (updateError) throw new Error(`Updating shipment failed: ${updateError.message}`);
 
+  // Returns: open the return (RTO) record with the courier's latest reason.
+  if ((state.current_status === "RTO_INITIATED" || state.current_status === "RTO_DELIVERED") && shipment.current_status !== state.current_status) {
+    const reason = [...result.events].reverse().find((e) => e.description || e.rawStatus);
+    await db.from("rto_records").upsert(
+      { shipment_id: shipment.id, reason_code: "OTHER", reason: (reason?.description ?? reason?.rawStatus ?? null)?.slice(0, 500) ?? null, status: state.current_status === "RTO_DELIVERED" ? "RECEIVED" : "INITIATED", initiated_at: now.toISOString(), received_at: state.current_status === "RTO_DELIVERED" ? state.current_status_at : null },
+      { onConflict: "shipment_id", ignoreDuplicates: true },
+    );
+  }
+  // Proof of delivery from the courier's tracking (receiver name), unless one is recorded already.
+  if (state.current_status === "DELIVERED" && result.pod?.receiverName) {
+    await db.from("proof_of_delivery").upsert({ shipment_id: shipment.id, receiver_name: result.pod.receiverName, delivered_at: state.delivered_at }, { onConflict: "shipment_id", ignoreDuplicates: true });
+  }
+
   // Customer / team notifications for status changes (queued here, sent by the cron).
   const events = eventsForChange(
     { status: shipment.current_status, delayed: shipment.is_delayed ?? false, attempts: shipment.attempt_count ?? 0 },
@@ -129,7 +142,7 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
   const { data: shipment, error } = await db
     .from("shipments")
     .select(
-      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_name, ship_to_city, ship_to_country, poll_error_count, is_demo, is_delayed, attempt_count, courier:couriers(id, code, adapter_key, is_enabled, settings)",
+      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_name, ship_to_city, ship_to_country, poll_error_count, is_demo, is_delayed, attempt_count, aggregator_courier_id, courier:couriers(id, code, adapter_key, is_enabled, settings)",
     )
     .eq("id", shipmentId)
     .single();
@@ -156,6 +169,23 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
       .eq("id", courier.id);
     return outcome;
   } catch (err) {
+    // Booked through an aggregator (Shipway) but not visible in our own carrier account: track it
+    // through the aggregator instead, from now on.
+    if (err instanceof CourierError && err.options.status === 404 && shipment.aggregator_courier_id && shipment.aggregator_courier_id !== courier.id) {
+      const { data: agg } = await db.from("couriers").select("id, code, adapter_key, is_enabled, settings").eq("id", shipment.aggregator_courier_id).maybeSingle();
+      if (agg?.is_enabled) {
+        try {
+          const aggAdapter = createConfiguredAdapter(agg.adapter_key, (agg.settings ?? {}) as Record<string, unknown>);
+          const result = await aggAdapter.getTracking({ awb: shipment.awb });
+          await db.from("shipments").update({ courier_id: agg.id }).eq("id", shipment.id);
+          const outcome = await ingestTrackingResult(db, shipment, agg.adapter_key, result, "POLL", now);
+          await db.from("couriers").update({ last_sync_at: now.toISOString(), last_success_at: now.toISOString() }).eq("id", agg.id);
+          return outcome;
+        } catch {
+          /* fall through to the normal error handling */
+        }
+      }
+    }
     const message = err instanceof Error ? err.message : String(err);
     // "Tracking ID not found" means the courier answered fine: it's this shipment's problem (a
     // typo, or not in the courier's system yet), so don't flag the whole courier as failing.

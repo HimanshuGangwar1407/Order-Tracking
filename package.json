@@ -19,13 +19,14 @@
     "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke.ts",
     "admin:create": "tsx --env-file-if-exists=.env.local scripts/create-admin.ts",
     "cron:poll": "node --env-file-if-exists=.env.local scripts/cron.mjs poll-tracking",
-    "cron:sync-shipway": "node --env-file-if-exists=.env.local scripts/cron.mjs sync-shipway-orders",
+    "cron:sync-shipway": "node --env-file-if-exists=.env.local scripts/cron.mjs import-shipments",
     "check:pages": "tsx --env-file-if-exists=.env.local scripts/check-pages.ts",
     "seed:demo": "tsx --env-file-if-exists=.env.local scripts/seed-demo.ts",
     "cron:exceptions": "node --env-file-if-exists=.env.local scripts/cron.mjs scan-exceptions",
     "cron:reports": "node --env-file-if-exists=.env.local scripts/cron.mjs run-reports",
     "cron:notifications": "node --env-file-if-exists=.env.local scripts/cron.mjs send-notifications",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "cron:import": "node --env-file-if-exists=.env.local scripts/cron.mjs import-shipments"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

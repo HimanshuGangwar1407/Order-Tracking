@@ -67,6 +67,7 @@ export async function addShipments(
     ship_to_country: "IN",
     created_by: userId,
     next_poll_at: now,
+    source: "awb_list",
   }));
 
   const created: { id: string; awb: string | null }[] = [];

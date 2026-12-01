@@ -71,6 +71,7 @@ const trackingSchema = z.object({
   no_scan_hours: z.coerce.number().int().min(1, "No-scan threshold: at least 1 hour").max(720),
   polling_interval_minutes: z.coerce.number().int().min(15, "Polling interval: at least 15 minutes").max(1440),
   default_sla_days: z.coerce.number().int().min(1).max(90),
+  import_backfill_days: z.coerce.number().int().min(1, "Import history: at least 1 day").max(365, "Import history: at most 365 days"),
 });
 
 export async function saveTrackingSettingsAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {

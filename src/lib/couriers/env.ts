@@ -35,8 +35,10 @@ export interface CourierEnvStatus {
 }
 
 export function getCourierEnvStatus(definition: CourierDefinition, env: Env = process.env): CourierEnvStatus {
+  const alternatives = definition.env.oneOf ?? [];
   const keys = [
     ...definition.env.required.map((key) => ({ key, required: true })),
+    ...[...new Set(alternatives.flat())].map((key) => ({ key, required: false })),
     ...(definition.env.optional ?? []).map((key) => ({ key, required: false })),
   ];
   const variables: CourierEnvStatus["variables"] = [];
@@ -52,13 +54,16 @@ export function getCourierEnvStatus(definition: CourierDefinition, env: Env = pr
       invalid.push(name);
     }
   }
+  if (alternatives.length && !alternatives.some((set) => set.every((key) => clean(env[courierEnvVarName(definition, key)]) !== undefined))) {
+    missing.push(alternatives.map((set) => set.map((key) => courierEnvVarName(definition, key)).join(" + ")).join(" or "));
+  }
   return { configured: missing.length === 0 && invalid.length === 0, missing, invalid, variables };
 }
 
 /** Credentials for the adapter. Only call after `getCourierEnvStatus(...).configured`. */
 export function readCourierCredentials(definition: CourierDefinition, env: Env = process.env): CourierCredentials {
   const credentials: CourierCredentials = {};
-  for (const key of [...definition.env.required, ...(definition.env.optional ?? [])]) {
+  for (const key of [...definition.env.required, ...(definition.env.oneOf ?? []).flat(), ...(definition.env.optional ?? [])]) {
     const value = clean(env[courierEnvVarName(definition, key)]);
     if (value !== undefined) credentials[FIELD[key]] = key === "BASE_URL" ? value.replace(/\/+$/, "") : value;
   }

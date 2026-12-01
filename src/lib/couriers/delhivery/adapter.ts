@@ -141,7 +141,7 @@ export function createDelhiveryAdapter(config: AdapterConfig, options: Delhivery
       } catch (cause) {
         throw new CourierError("Delhivery webhook: invalid JSON", "delhivery", { retryable: false, cause });
       }
-      return findShipments(body).map((s) => ({ awb: s.AWB, events: [shipmentToEvent(s)] }));
+      return findShipments(body).map((s) => ({ awb: s.AWB, orderNo: s.ReferenceNo !== null && s.ReferenceNo !== undefined ? String(s.ReferenceNo) : null, events: [shipmentToEvent(s)] }));
     },
 
     async testConnection() {

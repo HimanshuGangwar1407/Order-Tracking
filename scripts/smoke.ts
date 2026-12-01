@@ -19,7 +19,7 @@ import { ekartStatusMap } from "../src/lib/couriers/ekart/status-map";
 import { delhiveryStatusMap } from "../src/lib/couriers/delhivery/status-map";
 import { shipwayStatusMap } from "../src/lib/couriers/shipway/status-map";
 import { refreshShipmentTracking } from "../src/server/tracking/ingest";
-import { syncShipwayOrders } from "../src/server/imports/shipway-orders";
+import { importShipway } from "../src/server/imports/shipway-orders";
 import { addShipments } from "../src/server/shipments/add";
 import { parseBulkShipments } from "../src/server/shipments/bulk";
 
@@ -109,6 +109,8 @@ async function setup() {
 async function cleanup() {
   if (created.shipments.length) await admin.from("shipments").delete().in("id", created.shipments);
   await admin.from("shipments").delete().like("order_no", `SMOKE-${RUN}%`);
+  await admin.from("customers").delete().like("name", `Smoke ${RUN}%`);
+  await admin.from("products").delete().like("sku", `SMK-SKU-${RUN}%`);
   if (created.couriers.length) await admin.from("couriers").delete().in("id", created.couriers);
   if (created.webhookKeys.length) await admin.from("webhook_events").delete().like("raw_body", `%smoke-${RUN}%`);
   if (created.users.length) await admin.from("audit_log").delete().in("actor_id", created.users);
@@ -221,7 +223,7 @@ async function main() {
       tracking_number: `SMKSW${RUN}`,
       payment_method: "COD",
       order_total: "499.00",
-      s_firstname: "Smoke",
+      s_firstname: `Smoke ${RUN}`,
       s_lastname: "Test",
       s_address: "1 Test Street",
       s_city: "Delhi",
@@ -231,9 +233,11 @@ async function main() {
       products: [{ product: "Smoke item", product_code: `SMK-SKU-${RUN}`, product_quantity: "2" }],
     };
     const fakeFetch = (async () => Response.json({ success: 1, error: "", message: [fakeOrder] })) as typeof fetch;
-    const first = await syncShipwayOrders(admin, { fetch: fakeFetch });
-    const second = await syncShipwayOrders(admin, { fetch: fakeFetch });
-    ok(first.imported === 1 && second.imported === 0 && second.existing === 1, `import is idempotent (first: ${first.imported} new, second: ${second.existing} existing)`);
+    const smokeEnv = { ...process.env, SHIPWAY_USERNAME: "smoke@example.com", SHIPWAY_PASSWORD: "smoke-licence-key", SHIPWAY_API_TOKEN: "" };
+    const opts = { fetch: fakeFetch, env: smokeEnv as NodeJS.ProcessEnv, backfill: false, persistState: false };
+    const first = await importShipway(admin, opts);
+    const second = await importShipway(admin, opts);
+    ok(first.imported === 1 && second.imported === 0 && second.updated === 1, `import is idempotent (first: ${first.imported} new, second: ${second.updated} existing)`);
     const { data: imported } = await admin
       .from("shipments")
       .select("awb, payment_type, cod_amount, weight_kg, next_poll_at, courier:couriers(code), items:shipment_items(sku, qty)")

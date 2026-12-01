@@ -2,6 +2,7 @@ import { z } from "zod";
 import { courierFetch, readJson } from "../http";
 import type { CourierCredentials } from "../types";
 import { CourierError, CourierNotConfigured } from "../types";
+import { shipwayToken } from "./adapter";
 
 /**
  * Shipway "GET Orders" (`GET /api/getorders`, docs: "Orders using diff parameter"): the orders in
@@ -19,6 +20,8 @@ export const shipwayOrderProductSchema = z.looseObject({
   product: z.string().nullish(),
   product_code: text, // SKU (PUSH Orders docs)
   product_quantity: text, // quantity (PUSH Orders docs)
+  price: text,
+  hsn_code: text,
 });
 
 export const shipwayOrderSchema = z.looseObject({
@@ -28,6 +31,9 @@ export const shipwayOrderSchema = z.looseObject({
   payment_method: z.string().nullish(),
   tracking_number: text,
   name: z.string().nullish(), // carrier name, e.g. "bluedart"
+  carrier_title: z.string().nullish(),
+  carrier_id: text,
+  status: z.string().nullish(), // order status O / A / E / G
   shipment_status: text,
   order_date: z.string().nullish(),
   email: z.string().nullish(),
@@ -74,9 +80,10 @@ export async function fetchShipwayOrdersPage(
   params: { dateFrom: string; dateTo: string; page: number },
   options: { fetch?: typeof fetch } = {},
 ): Promise<ShipwayOrdersPage> {
-  const { apiToken, baseUrl } = credentials;
+  const { baseUrl } = credentials;
+  const apiToken = shipwayToken(credentials);
   if (!apiToken || !baseUrl) {
-    throw new CourierNotConfigured("shipway", "Shipway is not configured: SHIPWAY_API_TOKEN and SHIPWAY_BASE_URL are required");
+    throw new CourierNotConfigured("shipway", "Shipway is not configured: set SHIPWAY_USERNAME + SHIPWAY_PASSWORD (or SHIPWAY_API_TOKEN) and SHIPWAY_BASE_URL");
   }
   const query = new URLSearchParams({ date_from: params.dateFrom, date_to: params.dateTo, page: String(params.page) });
   const response = await courierFetch({

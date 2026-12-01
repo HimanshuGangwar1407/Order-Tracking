@@ -88,6 +88,9 @@ export function TrackingForm({ settings, timezones }: { settings: AppSettings; t
         <Field label="Default SLA (days)" hint="Used when no SLA rule below matches.">
           <TextInput name="default_sla_days" type="number" min={1} max={90} defaultValue={settings.defaultSlaDays} required />
         </Field>
+        <Field label="Import history (days)" hint="How far back the automatic import reads courier accounts on its first run (Shipway). Raising it later imports the extra days.">
+          <TextInput name="import_backfill_days" type="number" min={1} max={365} defaultValue={settings.importBackfillDays} required />
+        </Field>
       </div>
       <SubmitButton>Save tracking settings</SubmitButton>
     </ActionForm>

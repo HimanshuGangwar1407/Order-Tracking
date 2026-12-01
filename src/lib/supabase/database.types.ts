@@ -25,6 +25,7 @@ export type Database = {
           default_sla_days: number
           gstin: string | null
           id: boolean
+          import_backfill_days: number
           logo_path: string | null
           no_scan_hours: number
           polling_interval_minutes: number
@@ -42,6 +43,7 @@ export type Database = {
           default_sla_days?: number
           gstin?: string | null
           id?: boolean
+          import_backfill_days?: number
           logo_path?: string | null
           no_scan_hours?: number
           polling_interval_minutes?: number
@@ -59,6 +61,7 @@ export type Database = {
           default_sla_days?: number
           gstin?: string | null
           id?: boolean
+          import_backfill_days?: number
           logo_path?: string | null
           no_scan_hours?: number
           polling_interval_minutes?: number
@@ -809,10 +812,13 @@ export type Database = {
       }
       shipments: {
         Row: {
+          aggregator_courier_id: string | null
+          aggregator_ref: string | null
           attempt_count: number
           awb: string | null
           booked_via_api: boolean
           cancelled_at: string | null
+          carrier_name: string | null
           cod_amount: number | null
           courier_id: string | null
           created_at: string
@@ -827,6 +833,7 @@ export type Database = {
           edd: string | null
           height_cm: number | null
           id: string
+          imported_at: string | null
           invoice_no: string | null
           is_delayed: boolean
           is_demo: boolean
@@ -835,12 +842,14 @@ export type Database = {
           last_location: string | null
           length_cm: number | null
           next_poll_at: string | null
+          order_date: string | null
           order_no: string
           origin_city: string | null
           origin_postal_code: string | null
           payment_type: Database["public"]["Enums"]["payment_type"]
           poll_error_count: number
           public_token: string
+          raw_import: Json | null
           ship_to_address1: string | null
           ship_to_address2: string | null
           ship_to_city: string | null
@@ -850,15 +859,19 @@ export type Database = {
           ship_to_phone: string | null
           ship_to_postal_code: string | null
           ship_to_state: string | null
+          source: string
           updated_at: string
           weight_kg: number | null
           width_cm: number | null
         }
         Insert: {
+          aggregator_courier_id?: string | null
+          aggregator_ref?: string | null
           attempt_count?: number
           awb?: string | null
           booked_via_api?: boolean
           cancelled_at?: string | null
+          carrier_name?: string | null
           cod_amount?: number | null
           courier_id?: string | null
           created_at?: string
@@ -873,6 +886,7 @@ export type Database = {
           edd?: string | null
           height_cm?: number | null
           id?: string
+          imported_at?: string | null
           invoice_no?: string | null
           is_delayed?: boolean
           is_demo?: boolean
@@ -881,12 +895,14 @@ export type Database = {
           last_location?: string | null
           length_cm?: number | null
           next_poll_at?: string | null
+          order_date?: string | null
           order_no: string
           origin_city?: string | null
           origin_postal_code?: string | null
           payment_type?: Database["public"]["Enums"]["payment_type"]
           poll_error_count?: number
           public_token?: string
+          raw_import?: Json | null
           ship_to_address1?: string | null
           ship_to_address2?: string | null
           ship_to_city?: string | null
@@ -896,15 +912,19 @@ export type Database = {
           ship_to_phone?: string | null
           ship_to_postal_code?: string | null
           ship_to_state?: string | null
+          source?: string
           updated_at?: string
           weight_kg?: number | null
           width_cm?: number | null
         }
         Update: {
+          aggregator_courier_id?: string | null
+          aggregator_ref?: string | null
           attempt_count?: number
           awb?: string | null
           booked_via_api?: boolean
           cancelled_at?: string | null
+          carrier_name?: string | null
           cod_amount?: number | null
           courier_id?: string | null
           created_at?: string
@@ -919,6 +939,7 @@ export type Database = {
           edd?: string | null
           height_cm?: number | null
           id?: string
+          imported_at?: string | null
           invoice_no?: string | null
           is_delayed?: boolean
           is_demo?: boolean
@@ -927,12 +948,14 @@ export type Database = {
           last_location?: string | null
           length_cm?: number | null
           next_poll_at?: string | null
+          order_date?: string | null
           order_no?: string
           origin_city?: string | null
           origin_postal_code?: string | null
           payment_type?: Database["public"]["Enums"]["payment_type"]
           poll_error_count?: number
           public_token?: string
+          raw_import?: Json | null
           ship_to_address1?: string | null
           ship_to_address2?: string | null
           ship_to_city?: string | null
@@ -942,6 +965,7 @@ export type Database = {
           ship_to_phone?: string | null
           ship_to_postal_code?: string | null
           ship_to_state?: string | null
+          source?: string
           updated_at?: string
           weight_kg?: number | null
           width_cm?: number | null
@@ -1011,36 +1035,45 @@ export type Database = {
       sync_runs: {
         Row: {
           courier_id: string | null
+          details: Json | null
           error: string | null
           failed: number
           finished_at: string | null
           id: string
+          imported: number
           kind: string
           ok: boolean | null
           processed: number
           started_at: string
+          updated: number
         }
         Insert: {
           courier_id?: string | null
+          details?: Json | null
           error?: string | null
           failed?: number
           finished_at?: string | null
           id?: string
+          imported?: number
           kind: string
           ok?: boolean | null
           processed?: number
           started_at?: string
+          updated?: number
         }
         Update: {
           courier_id?: string | null
+          details?: Json | null
           error?: string | null
           failed?: number
           finished_at?: string | null
           id?: string
+          imported?: number
           kind?: string
           ok?: boolean | null
           processed?: number
           started_at?: string
+          updated?: number
         }
         Relationships: [
           {

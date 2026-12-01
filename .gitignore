@@ -49,3 +49,6 @@ supabase/.branches
 /test-results/
 /playwright-report/
 e2e/.run.json
+
+# Courier report exports for local import tests (never commit)
+/private-imports/

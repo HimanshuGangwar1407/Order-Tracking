@@ -146,7 +146,7 @@ function shipmentRow(input: ShipmentInput) {
  * start tracking its AWB (system client). Booking/tracking problems don't lose the shipment:
  * they come back as `warning` and can be retried from the shipment page.
  */
-export async function createShipment(userDb: Db, system: Db, input: ShipmentInput, userId: string): Promise<CreateOutcome> {
+export async function createShipment(userDb: Db, system: Db, input: ShipmentInput, userId: string, source: "manual" | "spreadsheet" = "manual"): Promise<CreateOutcome> {
   const customerId = await upsertCustomer(userDb, input);
   const products = await productIds(userDb, input.items);
   const { data: shipment, error } = await userDb
@@ -156,6 +156,7 @@ export async function createShipment(userDb: Db, system: Db, input: ShipmentInpu
       customer_id: customerId,
       awb: input.mode === "track" ? input.awb : null,
       created_by: userId,
+      source,
       next_poll_at: input.mode === "track" ? new Date().toISOString() : null,
     })
     .select("id")
