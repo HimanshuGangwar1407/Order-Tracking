@@ -79,6 +79,5 @@ We ask for `Authorization: Bearer <DELHIVERY_WEBHOOK_SECRET>` on
 - **Warehouse:** `POST /api/backend/clientwarehouse/create/` (name, registered_name, phone, email, address, city,
   pin, country, return_*). Booking refers to the warehouse by its name.
 - **Manifest:** booking is the manifestation; no separate call.
-- **Staging (test mode):** `https://staging-express.delhivery.com` with its own token in
-  `DELHIVERY_STAGING_API_TOKEN` (optional `DELHIVERY_STAGING_BASE_URL`). Without it, test bookings are simulated.
+- **Staging:** `https://staging-express.delhivery.com` is documented (needs its own token); the app doesn't use it.
 - No wallet / balance endpoint is documented.

@@ -4,7 +4,6 @@ import { PageHeader } from "@/components/ui";
 import { can } from "@/lib/permissions";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireUser } from "@/server/auth/session";
-import { getAppSettings } from "@/server/settings";
 import { SendParcel } from "./send-parcel";
 
 export const metadata: Metadata = { title: "Send a Parcel" };
@@ -12,8 +11,7 @@ export const metadata: Metadata = { title: "Send a Parcel" };
 export default async function SendPage() {
   const user = await requireUser();
   const db = await supabaseServer();
-  const [settings, { data: addresses }, { data: products }, { data: receivers }] = await Promise.all([
-    getAppSettings(),
+  const [{ data: addresses }, { data: products }, { data: receivers }] = await Promise.all([
     db.from("pickup_addresses").select("id, name, city, postal_code, is_default").eq("is_active", true).order("is_default", { ascending: false }).order("name"),
     db.from("products").select("sku, name, unit_value").eq("is_demo", false).order("name").limit(1000),
     db.from("receivers").select("id, name, phone, email, address1, address2, city, state, postal_code").order("last_used_at", { ascending: false }).limit(50),
@@ -34,7 +32,7 @@ export default async function SendPage() {
           </>
         }
       />
-      <SendParcel addresses={addresses ?? []} products={(products ?? []).map((p) => ({ ...p, unit_value: p.unit_value === null ? null : Number(p.unit_value) }))} receivers={receivers ?? []} canBook={canBook} testMode={settings.testMode} />
+      <SendParcel addresses={addresses ?? []} products={(products ?? []).map((p) => ({ ...p, unit_value: p.unit_value === null ? null : Number(p.unit_value) }))} receivers={receivers ?? []} canBook={canBook} />
     </div>
   );
 }

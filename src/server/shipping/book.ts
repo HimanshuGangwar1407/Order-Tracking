@@ -4,7 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { bookShipment } from "@/server/shipments/create";
-import { writeAdapter } from "./mode";
+import { createConfiguredAdapter } from "@/lib/couriers/registry";
+import type { CarrierAdapter } from "@/lib/couriers/types";
 import type { QuoteRow } from "./rank";
 import { chargeableKg, volumetricKg } from "./weight";
 
@@ -76,7 +77,7 @@ export interface PickupAddressRow {
   state: string;
   postal_code: string;
   gstin: string | null;
-  registrations: Record<string, { ref?: string; test?: boolean } | undefined>;
+  registrations: Record<string, { ref?: string } | undefined>;
 }
 
 /**
@@ -92,10 +93,10 @@ export function courierBookingOptions(
   a: PickupAddressRow,
   quote: Pick<QuoteRow, "bookingOptions">,
   parcel: { category?: string; gst_amount?: number },
-  ctx: { companyName: string; testMode: boolean },
+  ctx: { companyName: string },
 ): { options: Record<string, unknown> } | { missing: string } {
   const reg = a.registrations?.[adapterKey];
-  const ref = reg?.ref && (ctx.testMode || !reg.test) ? reg.ref : null;
+  const ref = reg?.ref ?? null;
   if (adapterKey === "shipway") {
     if (!ref) return { missing: `Pickup address "${a.name}" isn't linked to a Shipway warehouse yet (Settings → Pickup addresses).` };
     const carrier = quote.bookingOptions.carrier_id;
@@ -133,7 +134,6 @@ export interface BookOutcome {
   message: string;
   shipmentId?: string;
   awb?: string | null;
-  test?: boolean;
   labelStored?: boolean;
   warning?: string | null;
 }
@@ -141,12 +141,10 @@ export interface BookOutcome {
 const orderNoFor = (now = new Date()) => `SP-${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(now).replace(/-/g, "")}-${randomBytes(3).toString("hex").toUpperCase()}`;
 
 /**
- * Save the parcel as a shipment and book it with the chosen courier. In test mode the booking goes
- * to the courier's sandbox, or is simulated (TEST AWB, app label, marked test + demo so it is never
- * polled or notified). A failed booking deletes the saved shipment again, so nothing half-done is
- * left behind.
+ * Save the parcel as a shipment and book it with the chosen courier through its live API (a real
+ * booking). A failed booking deletes the saved shipment again, so nothing half-done is left behind.
  */
-export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRow, ctx: { userId: string; companyName: string; testMode: boolean }): Promise<BookOutcome> {
+export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRow, ctx: { userId: string; companyName: string }): Promise<BookOutcome> {
   const [{ data: a }, { data: courier }] = await Promise.all([
     system.from("pickup_addresses").select("id, name, contact_name, phone, email, address1, address2, city, state, postal_code, gstin, registrations, is_active").eq("id", parcel.pickup_address_id).maybeSingle(),
     system.from("couriers").select("id, name, adapter_key, settings, is_enabled").eq("id", quote.courierId).maybeSingle(),
@@ -155,13 +153,12 @@ export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRo
   if (!courier || !courier.is_enabled) return { ok: false, message: "That courier isn't available." };
   const opts = courierBookingOptions(courier.adapter_key, a as unknown as PickupAddressRow, quote, parcel, ctx);
   if ("missing" in opts) return { ok: false, message: opts.missing };
-  let mode;
+  let adapter: CarrierAdapter;
   try {
-    mode = writeAdapter(courier.adapter_key, (courier.settings ?? {}) as Record<string, unknown>, ctx.testMode);
+    adapter = createConfiguredAdapter(courier.adapter_key, (courier.settings ?? {}) as Record<string, unknown>);
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }
-  const simulated = mode.kind === "simulated";
   const now = new Date();
   const kg = chargeableKg({ deadKg: parcel.dead_kg, lengthCm: parcel.length_cm, widthCm: parcel.width_cm, heightCm: parcel.height_cm, boxes: parcel.boxes });
 
@@ -194,9 +191,7 @@ export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRo
       boxes: parcel.boxes,
       is_fragile: parcel.fragile,
       booking_price: quote.amount,
-      booking_quote: { ...quote, chargeableKg: kg, volumetricKg: volumetricKg({ deadKg: parcel.dead_kg, lengthCm: parcel.length_cm, widthCm: parcel.width_cm, heightCm: parcel.height_cm, boxes: parcel.boxes }), mode: mode.kind } as unknown as Json,
-      is_test: ctx.testMode,
-      is_demo: simulated,
+      booking_quote: { ...quote, chargeableKg: kg, volumetricKg: volumetricKg({ deadKg: parcel.dead_kg, lengthCm: parcel.length_cm, widthCm: parcel.width_cm, heightCm: parcel.height_cm, boxes: parcel.boxes }) } as unknown as Json,
       source: "manual",
     })
     .select("id, order_no")
@@ -207,25 +202,16 @@ export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRo
   await system.from("shipment_items").insert(items);
   if (parcel.payment_type === "COD") await system.from("cod_records").insert({ shipment_id: shipment.id, amount: parcel.cod_amount ?? 0, currency: "INR" });
 
-  let awb: string | null = null;
-  let labelStored = false;
-  let warning: string | null = null;
-  if (mode.kind === "simulated") {
-    awb = `TEST${randomBytes(5).toString("hex").toUpperCase()}`;
-    await system.from("shipments").update({ awb, booked_at: now.toISOString() }).eq("id", shipment.id);
-    warning = `Test mode: no booking was made with ${courier.name} (${mode.reason}).`;
-  } else {
-    const res = await bookShipment(system, shipment.id, undefined, { adapter: mode.adapter, courierOptions: opts.options });
-    if (!res.booked || !res.awb) {
-      await system.from("shipments").delete().eq("id", shipment.id);
-      return { ok: false, message: res.warning?.replace(/^Saved, but /, "") ?? "Booking failed." };
-    }
-    awb = res.awb;
-    labelStored = res.labelStored;
-    warning = mode.kind === "sandbox" ? `Booked on ${mode.label} (test).${res.warning ? ` ${res.warning}` : ""}` : res.warning;
-    // Live bookings are tracked from now on; sandbox AWBs aren't real, so they aren't polled.
-    await system.from("shipments").update({ booked_at: now.toISOString(), ...(mode.kind === "sandbox" ? { is_demo: true, next_poll_at: null } : {}) }).eq("id", shipment.id);
+  const res = await bookShipment(system, shipment.id, undefined, { adapter, courierOptions: opts.options });
+  if (!res.booked || !res.awb) {
+    await system.from("shipments").delete().eq("id", shipment.id);
+    return { ok: false, message: res.warning?.replace(/^Saved, but /, "") ?? "Booking failed." };
   }
+  const awb = res.awb;
+  const labelStored = res.labelStored;
+  const warning = res.warning;
+  // Tracked from now on (bookShipment set next_poll_at).
+  await system.from("shipments").update({ booked_at: now.toISOString() }).eq("id", shipment.id);
 
   // Remember the receiver and the products for next time.
   if (parcel.save_receiver) {
@@ -241,5 +227,5 @@ export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRo
     if (prod) await system.from("products").update({ unit_value: i.unit_value }).eq("id", prod.id);
     else await system.from("products").insert({ sku: i.sku, name: i.name, unit_value: i.unit_value });
   }
-  return { ok: true, message: `Booked with ${courier.name}: AWB ${awb}`, shipmentId: shipment.id, awb, test: ctx.testMode, labelStored, warning };
+  return { ok: true, message: `Booked with ${courier.name}: AWB ${awb}`, shipmentId: shipment.id, awb, labelStored, warning };
 }

@@ -117,11 +117,7 @@ export default async function ShipmentDetailPage({ params, searchParams }: PageP
               <h1 className="text-xl font-semibold tracking-tight text-slate-900">{s.awb ?? "No AWB yet"}</h1>
               <StatusBadge status={s.current_status} />
               {s.is_delayed && s.current_status !== "DELAYED" ? <StatusBadge status="DELAYED" /> : null}
-              {s.is_test ? (
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900" title="Booked in test mode: no real booking with the courier.">
-                  TEST
-                </span>
-              ) : s.is_demo ? (
+              {s.is_demo ? (
                 <span className="rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-xs text-slate-500" title="Sample data: tracking isn't fetched from the courier.">
                   Demo data
                 </span>
@@ -156,7 +152,7 @@ export default async function ShipmentDetailPage({ params, searchParams }: PageP
           <div className="grid gap-4 lg:grid-cols-[1fr_auto]">
             <DefinitionList
               items={[
-                ["Booked", `${formatDateTime(s.booked_at, tz)}${s.is_test ? " (test mode: not a real booking)" : ""}`],
+                ["Booked", `${formatDateTime(s.booked_at, tz)}`],
                 ["Price quoted", s.booking_price !== null ? `${formatMoney(s.booking_price, "INR")}${(s.booking_quote as { source?: string } | null)?.source === "rate_card" ? " (rate-card estimate)" : ""} · ${(s.booking_quote as { service?: string } | null)?.service ?? ""}` : null],
                 ["Pickup from", pickupName],
                 ["Boxes", s.boxes > 1 ? String(s.boxes) : null],

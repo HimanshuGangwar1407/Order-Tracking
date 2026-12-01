@@ -31,7 +31,6 @@ export type Database = {
           no_scan_hours: number
           polling_interval_minutes: number
           support_email: string | null
-          test_mode: boolean
           timezone: string
           updated_at: string
         }
@@ -52,7 +51,6 @@ export type Database = {
           no_scan_hours?: number
           polling_interval_minutes?: number
           support_email?: string | null
-          test_mode?: boolean
           timezone?: string
           updated_at?: string
         }
@@ -72,7 +70,6 @@ export type Database = {
           no_scan_hours?: number
           polling_interval_minutes?: number
           support_email?: string | null
-          test_mode?: boolean
           timezone?: string
           updated_at?: string
         }
@@ -1185,7 +1182,6 @@ export type Database = {
           is_delayed: boolean
           is_demo: boolean
           is_fragile: boolean
-          is_test: boolean
           label_path: string | null
           last_event_at: string | null
           last_location: string | null
@@ -1251,7 +1247,6 @@ export type Database = {
           is_delayed?: boolean
           is_demo?: boolean
           is_fragile?: boolean
-          is_test?: boolean
           label_path?: string | null
           last_event_at?: string | null
           last_location?: string | null
@@ -1316,7 +1311,6 @@ export type Database = {
           is_delayed?: boolean
           is_demo?: boolean
           is_fragile?: boolean
-          is_test?: boolean
           label_path?: string | null
           last_event_at?: string | null
           last_location?: string | null

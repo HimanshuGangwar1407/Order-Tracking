@@ -231,14 +231,13 @@ test.describe("Admin", () => {
     await ctx.close();
   });
 
-  test("send a parcel in test mode: pickup address, live rates, book, label, pickup, shipment, cancel", async ({ page }) => {
+  // Bookings are real (no test mode): these tests stop at the confirmation dialog and cancel it.
+  test("send a parcel: pickup address, live rates, confirm dialog (cancelled, nothing booked)", async ({ page }) => {
     test.setTimeout(240_000);
     const i = info();
     const db = adminDb();
-    const { data: s } = await db.from("app_settings").select("test_mode").single();
-    expect(s!.test_mode).toBe(true); // never book for real from a test
 
-    // 1. Pickup address, registered (test) with every courier.
+    // 1. Pickup address, linked to each courier (only recorded in the app: nothing is created at the courier).
     await page.goto("/settings/pickup-addresses", { waitUntil: "networkidle" });
     const form = page.locator("form", { has: page.getByRole("button", { name: "Add pickup address" }) });
     await form.getByLabel("Name (shown to couriers)").fill(`E2E ${i.run} WH`);
@@ -253,12 +252,21 @@ test.describe("Admin", () => {
     await expect(page.getByText("Pickup address added.")).toBeVisible();
     await page.reload({ waitUntil: "networkidle" });
     const card = page.locator("div.rounded-xl", { hasText: `E2E ${i.run} WH` }).first();
-    for (const b of await card.getByRole("button", { name: "Register (test)" }).all()) {
+    const links = await card.getByRole("button", { name: "Link existing" }).all();
+    expect(links.length).toBeGreaterThan(0);
+    for (const b of links) {
       await b.click();
-      await expect(card.getByText(/Test mode: recorded as registered/).first()).toBeVisible();
+      const box = card.locator("form").filter({ has: page.getByRole("button", { name: "Link", exact: true }) }).first();
+      // Shipway lists its existing warehouses (loaded after opening); the others take a typed reference.
+      const select = card.locator("select");
+      const hasList = await select.waitFor({ timeout: 5_000 }).then(() => true, () => false);
+      if (hasList) await select.selectOption({ index: 1 });
+      else await box.locator("input").fill(`E2E ${i.run} WH`);
+      await box.getByRole("button", { name: "Link", exact: true }).click();
+      await expect(card.getByText(/^Linked to /).first()).toBeVisible();
     }
 
-    // 2. Parcel → live rates (COD) → book a test shipment.
+    // 2. Parcel → live rates (COD) → confirmation dialog warns it's real → Cancel.
     await page.goto("/send", { waitUntil: "networkidle" });
     const pickupSelect = page.getByLabel("Pickup address");
     await pickupSelect.selectOption((await pickupSelect.locator("option", { hasText: `E2E ${i.run} WH` }).getAttribute("value"))!);
@@ -282,31 +290,14 @@ test.describe("Admin", () => {
     await expect(page.getByText(/options? for .* 110001/)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("Cheapest").first()).toBeVisible();
     await page.getByRole("button", { name: "Choose" }).first().click();
-    await expect(page.getByRole("heading", { name: "Book a TEST shipment?" })).toBeVisible();
-    await page.getByRole("button", { name: "Book test shipment" }).click();
-    await expect(page.getByText("Test shipment booked")).toBeVisible({ timeout: 60_000 });
-    const awb = (await page.locator("strong.font-mono").innerText()).trim();
-    expect(awb).toMatch(/^TEST/);
-
-    // 3. Label (thermal) and pickup.
-    const href = await page.getByRole("link", { name: "Label 4×6 (thermal)" }).getAttribute("href");
-    const label = await page.request.get(href!);
-    expect(label.status()).toBe(200);
-    expect(label.headers()["content-type"]).toContain("application/pdf");
-    await page.getByRole("button", { name: "Schedule pickup" }).click();
-    await expect(page.getByText(/Test mode: pickup recorded/)).toBeVisible({ timeout: 30_000 });
-
-    // 4. In Shipments, with booking details; then cancel it.
-    await page.getByRole("link", { name: "View shipment & tracking" }).click();
-    await expect(page.getByRole("heading", { name: awb })).toBeVisible();
-    await expect(page.getByText("TEST", { exact: true })).toBeVisible();
-    await expect(page.getByText(/requested for/)).toBeVisible();
-    await page.getByRole("button", { name: "Cancel" }).click();
-    await page.getByRole("button", { name: "Confirm cancel" }).click();
-    await expect(page.getByText("Shipment cancelled.")).toBeVisible({ timeout: 30_000 });
-    const { data: row } = await db.from("shipments").select("current_status, is_test, is_demo, booking_price").eq("awb", awb).single();
-    expect(row).toMatchObject({ current_status: "CANCELLED", is_test: true, is_demo: true });
-    expect(Number(row!.booking_price)).toBeGreaterThan(0);
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("heading", { name: "Book this shipment?" })).toBeVisible();
+    await expect(dialog.getByText(/This is a real booking/)).toBeVisible();
+    await expect(dialog.getByText(/₹/).first()).toBeVisible(); // the price is shown
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    const { count } = await db.from("shipments").select("id", { count: "exact", head: true }).eq("order_no", `E2E-${i.run}-P1`);
+    expect(count).toBe(0);
   });
 
   test("send a parcel: a PIN no courier serves gets a clear message", async ({ page }) => {
@@ -327,7 +318,7 @@ test.describe("Admin", () => {
     await expect(page.getByText(/Not serviceable ·/).first()).toBeVisible();
   });
 
-  test("bulk booking in test mode: rates for each parcel, book all, one labels PDF", async ({ page }) => {
+  test("bulk booking: rates for each parcel, confirmation with the total (cancelled, nothing booked)", async ({ page }) => {
     test.setTimeout(240_000);
     const i = info();
     const file = join(tmpdir(), `e2e-bulk-${i.run}.csv`);
@@ -346,12 +337,12 @@ test.describe("Admin", () => {
     await page.getByRole("button", { name: "Get rates for all" }).click();
     await expect(page.getByText(/2 quoted/)).toBeVisible({ timeout: 120_000 });
     await page.getByRole("button", { name: /^Book 2 parcels/ }).click();
-    await page.getByRole("button", { name: "Book test parcels" }).click();
-    await expect(page.getByText(/2 booked/)).toBeVisible({ timeout: 120_000 });
-    const href = await page.getByRole("link", { name: "All labels A4" }).getAttribute("href");
-    const pdf = await page.request.get(href!);
-    expect(pdf.status()).toBe(200);
-    expect(pdf.headers()["content-type"]).toContain("application/pdf");
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByText(/Real bookings: about ₹/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText(/0 booked/)).toBeVisible();
+    const { count } = await adminDb().from("shipments").select("id", { count: "exact", head: true }).like("order_no", `E2E-${i.run}-B%`);
+    expect(count).toBe(0);
   });
 
   test("settings save", async ({ page }) => {

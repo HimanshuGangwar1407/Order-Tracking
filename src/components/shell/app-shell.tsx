@@ -44,8 +44,6 @@ const ICONS: Record<NavItem["icon"], typeof Package> = {
 };
 
 interface Props {
-  /** Booking test mode is on: a banner on every page. */
-  testMode?: boolean;
   brandName: string;
   logoUrl: string | null;
   items: NavItem[];
@@ -54,7 +52,7 @@ interface Props {
   children: ReactNode;
 }
 
-export function AppShell({ testMode, brandName, logoUrl, items, user, signOutAction, children }: Props) {
+export function AppShell({ brandName, logoUrl, items, user, signOutAction, children }: Props) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
@@ -134,11 +132,6 @@ export function AppShell({ testMode, brandName, logoUrl, items, user, signOutAct
       ) : null}
 
       <main className="lg:pl-60">
-        {testMode ? (
-          <div role="status" className="border-b border-amber-300 bg-amber-100 px-4 py-1.5 text-center text-xs font-semibold tracking-wide text-amber-900">
-            TEST MODE: bookings are not real (Settings → Booking)
-          </div>
-        ) : null}
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">{children}</div>
       </main>
     </div>

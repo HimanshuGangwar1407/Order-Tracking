@@ -53,7 +53,7 @@ function readLast(): string | null {
   }
 }
 
-export function SendParcel({ addresses, products, receivers, canBook, testMode }: { addresses: AddressOption[]; products: ProductOption[]; receivers: ReceiverOption[]; canBook: boolean; testMode: boolean }) {
+export function SendParcel({ addresses, products, receivers, canBook }: { addresses: AddressOption[]; products: ProductOption[]; receivers: ReceiverOption[]; canBook: boolean }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [pickup, setPickup] = useState(addresses.find((a) => a.is_default)?.id ?? addresses[0]?.id ?? "");
   const [r, setR] = useState({ name: "", phone: "", email: "", address1: "", address2: "", city: "", state: "", postal_code: "" });
@@ -148,11 +148,6 @@ export function SendParcel({ addresses, products, receivers, canBook, testMode }
 
   return (
     <div className="space-y-5">
-      {testMode ? (
-        <div className="rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
-          TEST MODE: prices are live, but nothing is booked for real (Delhivery staging if configured, otherwise simulated). Turn it off in Settings → Booking.
-        </div>
-      ) : null}
       <ol className="flex gap-2 text-sm">
         {["Parcel details", "Compare rates", "Booked"].map((label, i) => (
           <li key={label} className={clsx("rounded-full px-3 py-1", step === i + 1 ? "bg-brand text-white" : step > i + 1 ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-slate-500")}>
@@ -413,9 +408,9 @@ export function SendParcel({ addresses, products, receivers, canBook, testMode }
         <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-5 shadow-xl">
             <h2 id="confirm-title" className="text-lg font-semibold text-slate-900">
-              {testMode ? "Book a TEST shipment?" : "Book this shipment?"}
+              Book this shipment?
             </h2>
-            {testMode ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">TEST MODE: no real booking is made and nothing is charged.</p> : <p className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">This is a real booking: {chosen.courierName} will charge your account.</p>}
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">This is a real booking: {chosen.courierName} will charge your account.</p>
             <dl className="grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
               <dt className="text-slate-500">Courier</dt>
               <dd className="font-medium">
@@ -444,7 +439,7 @@ export function SendParcel({ addresses, products, receivers, canBook, testMode }
                 Cancel
               </button>
               <button type="button" disabled={loading} onClick={book} className={buttonClasses.primary}>
-                {loading ? "Booking…" : testMode ? "Book test shipment" : "Book shipment"}
+                {loading ? "Booking…" : "Book shipment"}
               </button>
             </div>
           </div>
@@ -464,10 +459,9 @@ function Success({ booked, onAnother }: { booked: Awaited<ReturnType<typeof book
   const id = booked.shipmentId!;
   return (
     <div className="space-y-4 rounded-xl border border-green-200 bg-white p-5 shadow-sm">
-      <p className="text-lg font-semibold text-green-800">{booked.test ? "Test shipment booked" : "Shipment booked"}</p>
+      <p className="text-lg font-semibold text-green-800">Shipment booked</p>
       <p className="text-sm text-slate-700">
         AWB <strong className="font-mono text-base">{booked.awb}</strong>
-        {booked.test ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">TEST</span> : null}
       </p>
       {booked.warning ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{booked.warning}</p> : null}
       <div className="flex flex-wrap gap-2">
