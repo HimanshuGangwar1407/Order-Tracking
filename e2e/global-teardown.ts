@@ -6,6 +6,9 @@ export default async function globalTeardown() {
   if (!existsSync(RUN_FILE)) return;
   const info = JSON.parse(readFileSync(RUN_FILE, "utf8")) as RunInfo;
   const db = adminDb();
+  // Remittances the remittance test uploaded (items cascade), before the shipments they link.
+  await db.from("remittances").delete().like("remittance_ref", `E2E-${info.run}%`);
+  await db.from("sync_runs").delete().eq("kind", "IMPORT").gte("started_at", info.startedAt).filter("details->>via", "eq", "remittance report");
   await db.from("shipments").delete().like("order_no", `E2E-${info.run}%`);
   await db.from("customers").delete().like("name", `E2E ${info.run}%`);
   await db.from("products").delete().like("sku", `E2E-${info.run}%`);

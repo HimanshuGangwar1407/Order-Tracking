@@ -268,35 +268,45 @@ export const REPORTS: ReportDef[] = [
   {
     key: "cod",
     title: "COD reconciliation",
-    description: "Every COD shipment: amount, collected, remitted (UTR) and what is still pending, per courier.",
+    description: "Every COD shipment: amount, collected (delivered), expected and actual remittance (UTR, remittance ID), and what is pending or overdue, per courier.",
     async build(db, range, tz) {
       const { data, error } = await db
         .from("cod_records")
-        .select("amount, status, collected_at, remitted_at, remittance_ref, remitted_amount, shipment:shipments!inner(awb, order_no, shipment_date, current_status, delivered_at, courier:couriers(name))")
+        .select("amount, status, collected_at, remitted_at, remittance_ref, remitted_amount, utr, expected_remittance_on, shipment:shipments!inner(awb, order_no, shipment_date, current_status, delivered_at, is_demo, aggregator_courier_id, courier:couriers(name))")
+        .eq("shipment.is_demo", false)
         .gte("shipment.shipment_date", startTs(range.from))
         .lt("shipment.shipment_date", endTs(range.to))
         .limit(50_000);
       if (error) throw new Error(error.message);
       const now = Date.now();
+      const today = day(new Date(now).toISOString(), "Asia/Kolkata");
+      const { data: couriers } = await db.from("couriers").select("id, name");
+      const nameOf = new Map((couriers ?? []).map((c) => [c.id, c.name]));
       const rows = (data ?? []).map((c) => ({
         awb: c.shipment.awb,
         order_no: c.shipment.order_no,
         courier: c.shipment.courier?.name ?? "",
+        paid_by: (c.shipment.aggregator_courier_id && nameOf.get(c.shipment.aggregator_courier_id)) || (c.shipment.courier?.name ?? ""),
         amount: Number(c.amount),
         status: COD_STATUS_LABELS[c.status] ?? c.status,
         shipment_status: statusLabel(c.shipment.current_status),
         collected: day(c.collected_at, tz),
         remitted: day(c.remitted_at, tz),
         ref: c.remittance_ref ?? "",
+        utr: c.utr ?? "",
+        expected: c.expected_remittance_on ?? "",
         remitted_amount: c.remitted_amount ?? "",
         days_pending: c.status === "COLLECTED" && c.collected_at ? Math.floor((now - Date.parse(c.collected_at)) / DAY) : "",
+        overdue_days: c.status === "COLLECTED" && c.expected_remittance_on && c.expected_remittance_on < today ? Math.round((Date.parse(today) - Date.parse(c.expected_remittance_on)) / DAY) : "",
       }));
+      const overdue = (data ?? []).filter((c) => c.status === "COLLECTED" && c.expected_remittance_on && c.expected_remittance_on < today).reduce((n, c) => n + Number(c.amount), 0);
       const sum = (st: string) => (data ?? []).filter((c) => c.status === st).reduce((n, c) => n + Number(c.amount), 0);
       return {
         summary: [
           { label: "COD shipments", value: String(rows.length) },
           { label: "Pending (not collected)", value: inr(sum("PENDING")) },
           { label: "Collected, awaiting remittance", value: inr(sum("COLLECTED")) },
+          { label: "Overdue (past expected date)", value: inr(overdue) },
           { label: "Remitted", value: inr(sum("REMITTED")) },
           { label: "Disputed", value: inr(sum("DISPUTED")) },
         ],
@@ -307,15 +317,80 @@ export const REPORTS: ReportDef[] = [
           columns: [
             col("awb", "AWB", { width: 1.3 }),
             col("order_no", "Order"),
-            col("courier", "Courier"),
+            col("courier", "Carried by"),
+            col("paid_by", "Paid by"),
             col("amount", "COD amount", { numeric: true }),
             col("status", "COD status", { width: 1.2 }),
             col("shipment_status", "Shipment"),
             col("collected", "Collected"),
             col("remitted", "Remitted"),
-            col("ref", "UTR / ref"),
+            col("expected", "Expected by"),
+            col("ref", "Remittance ID"),
+            col("utr", "UTR"),
             col("remitted_amount", "Remitted amount", { numeric: true }),
             col("days_pending", "Days awaiting", { numeric: true }),
+            col("overdue_days", "Days overdue", { numeric: true }),
+          ],
+        },
+      };
+    },
+  },
+  {
+    key: "cod_remittances",
+    title: "COD remittances",
+    description: "Every courier remittance by remittance date: UTR, gross COD, freight / COD / RTO / other deductions, net paid, shipments and bank receipt.",
+    async build(db, range) {
+      const { data, error } = await db
+        .from("remittances")
+        .select("remittance_ref, utr, remitted_on, status, gross_amount, freight_deduction, cod_charges, rto_charges, other_deductions, net_amount, bank_received_on, bank_amount, courier:couriers(name), items:remittance_items(count)")
+        .eq("is_demo", false)
+        .gte("remitted_on", range.from)
+        .lte("remitted_on", range.to)
+        .order("remitted_on")
+        .limit(50_000);
+      if (error) throw new Error(error.message);
+      const n = (v: unknown) => Number(v ?? 0);
+      const rows = (data ?? []).map((r) => ({
+        date: r.remitted_on ?? "",
+        courier: r.courier?.name ?? "",
+        ref: r.remittance_ref,
+        utr: r.utr ?? "",
+        status: r.status === "REMITTED" ? "Remitted" : r.status === "PROCESSING" ? "Processing" : "Pending",
+        gross: n(r.gross_amount),
+        freight: n(r.freight_deduction),
+        cod_charges: n(r.cod_charges),
+        rto_charges: n(r.rto_charges),
+        other: n(r.other_deductions),
+        net: n(r.net_amount),
+        shipments: Array.isArray(r.items) ? n((r.items[0] as { count?: number } | undefined)?.count) : 0,
+        bank: r.bank_received_on ? `${r.bank_received_on} ${inr(n(r.bank_amount))}` : "",
+      }));
+      const total = (k: "gross" | "freight" | "cod_charges" | "rto_charges" | "other" | "net") => rows.filter((r) => r.status === "Remitted").reduce((s, r) => s + r[k], 0);
+      return {
+        summary: [
+          { label: "Remittances", value: String(rows.length) },
+          { label: "Gross COD remitted", value: inr(total("gross")) },
+          { label: "Deductions", value: inr(total("freight") + total("cod_charges") + total("rto_charges") + total("other")) },
+          { label: "Net paid", value: inr(total("net")) },
+        ],
+        table: {
+          title: "COD remittances",
+          subtitle: `${range.from} to ${range.to}`,
+          rows,
+          columns: [
+            col("date", "Date"),
+            col("courier", "Courier"),
+            col("ref", "Remittance ID", { width: 1.3 }),
+            col("utr", "UTR", { width: 1.3 }),
+            col("status", "Status"),
+            col("gross", "Gross", { numeric: true }),
+            col("freight", "Freight", { numeric: true }),
+            col("cod_charges", "COD charges", { numeric: true }),
+            col("rto_charges", "RTO charges", { numeric: true }),
+            col("other", "Other", { numeric: true }),
+            col("net", "Net", { numeric: true }),
+            col("shipments", "Shipments", { numeric: true }),
+            col("bank", "In bank", { width: 1.3 }),
           ],
         },
       };

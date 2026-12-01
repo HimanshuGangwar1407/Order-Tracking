@@ -17,6 +17,7 @@ export type Database = {
       app_settings: {
         Row: {
           brand_color: string
+          cod_remittance_days: number
           company_address: string | null
           company_email: string | null
           company_name: string
@@ -33,8 +34,10 @@ export type Database = {
           timezone: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           brand_color?: string
+          cod_remittance_days?: number
           company_address?: string | null
           company_email?: string | null
           company_name?: string
@@ -53,6 +56,7 @@ export type Database = {
         }
         Update: {
           brand_color?: string
+          cod_remittance_days?: number
           company_address?: string | null
           company_email?: string | null
           company_name?: string
@@ -84,6 +88,7 @@ export type Database = {
           id: number
           meta: Json | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_id?: string | null
@@ -116,8 +121,10 @@ export type Database = {
           collected_at: string | null
           created_at: string
           currency: string
+          expected_remittance_on: string | null
           id: string
           notes: string | null
+          remittance_id: string | null
           remittance_ref: string | null
           remitted_amount: number | null
           remitted_at: string | null
@@ -125,14 +132,18 @@ export type Database = {
           status: Database["public"]["Enums"]["cod_status"]
           updated_at: string
           updated_by: string | null
+          utr: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           collected_at?: string | null
           created_at?: string
           currency?: string
+          expected_remittance_on?: string | null
           id?: string
           notes?: string | null
+          remittance_id?: string | null
           remittance_ref?: string | null
           remitted_amount?: number | null
           remitted_at?: string | null
@@ -140,14 +151,17 @@ export type Database = {
           status?: Database["public"]["Enums"]["cod_status"]
           updated_at?: string
           updated_by?: string | null
+          utr?: string | null
         }
         Update: {
           amount?: number
           collected_at?: string | null
           created_at?: string
           currency?: string
+          expected_remittance_on?: string | null
           id?: string
           notes?: string | null
+          remittance_id?: string | null
           remittance_ref?: string | null
           remitted_amount?: number | null
           remitted_at?: string | null
@@ -155,8 +169,16 @@ export type Database = {
           status?: Database["public"]["Enums"]["cod_status"]
           updated_at?: string
           updated_by?: string | null
+          utr?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "cod_records_remittance_id_fkey"
+            columns: ["remittance_id"]
+            isOneToOne: false
+            referencedRelation: "remittances"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "cod_records_shipment_id_fkey"
             columns: ["shipment_id"]
@@ -186,10 +208,11 @@ export type Database = {
           last_success_at: string | null
           last_sync_at: string | null
           name: string
-          settings: Json
+          settings: NonNullable<Json>
           updated_at: string
           webhook_secret_encrypted: string | null
         }
+        ComputedFields: never
         Insert: {
           adapter_key: string
           code: string
@@ -202,7 +225,7 @@ export type Database = {
           last_success_at?: string | null
           last_sync_at?: string | null
           name: string
-          settings?: Json
+          settings?: NonNullable<Json>
           updated_at?: string
           webhook_secret_encrypted?: string | null
         }
@@ -218,7 +241,7 @@ export type Database = {
           last_success_at?: string | null
           last_sync_at?: string | null
           name?: string
-          settings?: Json
+          settings?: NonNullable<Json>
           updated_at?: string
           webhook_secret_encrypted?: string | null
         }
@@ -235,6 +258,7 @@ export type Database = {
           phone: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           company?: string | null
           created_at?: string
@@ -265,6 +289,7 @@ export type Database = {
           exception_id: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           author_id?: string | null
           body: string
@@ -317,6 +342,7 @@ export type Database = {
           type: Database["public"]["Enums"]["exception_type"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           assignee_id?: string | null
           created_at?: string
@@ -400,6 +426,7 @@ export type Database = {
           status: string
           subject: string | null
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           audience: string
@@ -456,6 +483,7 @@ export type Database = {
           is_enabled: boolean
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           audience: string
           channel: Database["public"]["Enums"]["notification_channel"]
@@ -486,6 +514,7 @@ export type Database = {
           subject: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           channel: Database["public"]["Enums"]["notification_channel"]
@@ -515,6 +544,7 @@ export type Database = {
           sku: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -543,6 +573,7 @@ export type Database = {
           role: Database["public"]["Enums"]["user_role"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email: string
@@ -576,6 +607,7 @@ export type Database = {
           shipment_id: string
           signature_path: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           delivered_at?: string | null
@@ -610,6 +642,142 @@ export type Database = {
           },
         ]
       }
+      remittance_items: {
+        Row: {
+          awb: string
+          cod_amount: number | null
+          created_at: string
+          delivered_on: string | null
+          id: string
+          order_no: string | null
+          raw: Json | null
+          remittance_id: string
+          shipment_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          awb: string
+          cod_amount?: number | null
+          created_at?: string
+          delivered_on?: string | null
+          id?: string
+          order_no?: string | null
+          raw?: Json | null
+          remittance_id: string
+          shipment_id?: string | null
+        }
+        Update: {
+          awb?: string
+          cod_amount?: number | null
+          created_at?: string
+          delivered_on?: string | null
+          id?: string
+          order_no?: string | null
+          raw?: Json | null
+          remittance_id?: string
+          shipment_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "remittance_items_remittance_id_fkey"
+            columns: ["remittance_id"]
+            isOneToOne: false
+            referencedRelation: "remittances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "remittance_items_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "shipments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      remittances: {
+        Row: {
+          bank_amount: number | null
+          bank_received_on: string | null
+          bank_reference: string | null
+          cod_charges: number
+          courier_id: string
+          created_at: string
+          currency: string
+          freight_deduction: number
+          gross_amount: number
+          id: string
+          imported_at: string
+          is_demo: boolean
+          net_amount: number
+          other_deductions: number
+          raw: Json | null
+          remittance_ref: string
+          remitted_on: string | null
+          rto_charges: number
+          source: string
+          status: Database["public"]["Enums"]["remittance_status"]
+          updated_at: string
+          utr: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          bank_amount?: number | null
+          bank_received_on?: string | null
+          bank_reference?: string | null
+          cod_charges?: number
+          courier_id: string
+          created_at?: string
+          currency?: string
+          freight_deduction?: number
+          gross_amount?: number
+          id?: string
+          imported_at?: string
+          is_demo?: boolean
+          net_amount?: number
+          other_deductions?: number
+          raw?: Json | null
+          remittance_ref: string
+          remitted_on?: string | null
+          rto_charges?: number
+          source?: string
+          status?: Database["public"]["Enums"]["remittance_status"]
+          updated_at?: string
+          utr?: string | null
+        }
+        Update: {
+          bank_amount?: number | null
+          bank_received_on?: string | null
+          bank_reference?: string | null
+          cod_charges?: number
+          courier_id?: string
+          created_at?: string
+          currency?: string
+          freight_deduction?: number
+          gross_amount?: number
+          id?: string
+          imported_at?: string
+          is_demo?: boolean
+          net_amount?: number
+          other_deductions?: number
+          raw?: Json | null
+          remittance_ref?: string
+          remitted_on?: string | null
+          rto_charges?: number
+          source?: string
+          status?: Database["public"]["Enums"]["remittance_status"]
+          updated_at?: string
+          utr?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "remittances_courier_id_fkey"
+            columns: ["courier_id"]
+            isOneToOne: false
+            referencedRelation: "couriers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       report_schedules: {
         Row: {
           created_at: string
@@ -625,6 +793,7 @@ export type Database = {
           report_type: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -678,6 +847,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           condition?: string | null
           created_at?: string
@@ -734,6 +904,7 @@ export type Database = {
           shipment_id: string
           sku: string
         }
+        ComputedFields: never
         Insert: {
           batch_no?: string | null
           created_at?: string
@@ -779,6 +950,7 @@ export type Database = {
           id: string
           shipment_id: string
         }
+        ComputedFields: never
         Insert: {
           author_id?: string | null
           body: string
@@ -865,6 +1037,7 @@ export type Database = {
           weight_kg: number | null
           width_cm: number | null
         }
+        ComputedFields: never
         Insert: {
           aggregator_courier_id?: string | null
           aggregator_ref?: string | null
@@ -913,7 +1086,7 @@ export type Database = {
           ship_to_phone?: string | null
           ship_to_postal_code?: string | null
           ship_to_state?: string | null
-          shipment_date?: string | null
+          shipment_date?: never
           source?: string
           updated_at?: string
           weight_kg?: number | null
@@ -967,7 +1140,7 @@ export type Database = {
           ship_to_phone?: string | null
           ship_to_postal_code?: string | null
           ship_to_state?: string | null
-          shipment_date?: string | null
+          shipment_date?: never
           source?: string
           updated_at?: string
           weight_kg?: number | null
@@ -1007,6 +1180,7 @@ export type Database = {
           state: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           country?: string | null
           courier_id?: string | null
@@ -1050,6 +1224,7 @@ export type Database = {
           started_at: string
           updated: number
         }
+        ComputedFields: never
         Insert: {
           courier_id?: string | null
           details?: Json | null
@@ -1105,6 +1280,7 @@ export type Database = {
           source: Database["public"]["Enums"]["event_source"]
           status: Database["public"]["Enums"]["shipment_status"] | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           dedupe_hash: string
@@ -1153,7 +1329,7 @@ export type Database = {
           courier_id: string | null
           dedupe_key: string
           error: string | null
-          headers: Json
+          headers: NonNullable<Json>
           id: string
           payload: Json | null
           processed_at: string | null
@@ -1162,12 +1338,13 @@ export type Database = {
           signature_valid: boolean
           updates_applied: number | null
         }
+        ComputedFields: never
         Insert: {
           courier_code: string
           courier_id?: string | null
           dedupe_key: string
           error?: string | null
-          headers?: Json
+          headers?: NonNullable<Json>
           id?: string
           payload?: Json | null
           processed_at?: string | null
@@ -1181,7 +1358,7 @@ export type Database = {
           courier_id?: string | null
           dedupe_key?: string
           error?: string | null
-          headers?: Json
+          headers?: NonNullable<Json>
           id?: string
           payload?: Json | null
           processed_at?: string | null
@@ -1205,6 +1382,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      cod_expected_on: {
+        Args: { p_collected: string; p_courier: string }
+        Returns: string
+      }
       courier_performance: {
         Args: { by_state?: boolean; from_ts: string; to_ts: string }
         Returns: {
@@ -1222,7 +1403,7 @@ export type Database = {
         }[]
       }
       current_user_role: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: Database["public"]["Enums"]["user_role"]
       }
       dashboard_kpis: {
@@ -1234,7 +1415,7 @@ export type Database = {
         Returns: boolean
       }
       invoke_cron_route: { Args: { job: string }; Returns: number }
-      is_staff: { Args: never; Returns: boolean }
+      is_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
       region_breakdown: {
         Args: { from_ts: string; to_ts: string }
         Returns: {
@@ -1247,7 +1428,7 @@ export type Database = {
           total: number
         }[]
       }
-      remove_demo_data: { Args: never; Returns: Json }
+      remove_demo_data: { Args: Record<PropertyKey, never>; Returns: Json }
       shipment_status_summary: {
         Args: { since?: string }
         Returns: {
@@ -1279,8 +1460,12 @@ export type Database = {
         | "LOST"
         | "DAMAGED"
         | "UNKNOWN_STATUS"
+        | "COD_MISMATCH"
+        | "COD_NOT_REMITTED"
+        | "COD_REMITTED_TWICE"
       notification_channel: "EMAIL" | "SMS" | "WHATSAPP"
       payment_type: "PREPAID" | "COD"
+      remittance_status: "PENDING" | "PROCESSING" | "REMITTED"
       rto_status: "INITIATED" | "IN_TRANSIT" | "RECEIVED" | "CLOSED"
       shipment_status:
         | "CREATED"
@@ -1439,9 +1624,13 @@ export const Constants = {
         "LOST",
         "DAMAGED",
         "UNKNOWN_STATUS",
+        "COD_MISMATCH",
+        "COD_NOT_REMITTED",
+        "COD_REMITTED_TWICE",
       ],
       notification_channel: ["EMAIL", "SMS", "WHATSAPP"],
       payment_type: ["PREPAID", "COD"],
+      remittance_status: ["PENDING", "PROCESSING", "REMITTED"],
       rto_status: ["INITIATED", "IN_TRANSIT", "RECEIVED", "CLOSED"],
       shipment_status: [
         "CREATED",

@@ -141,7 +141,7 @@ export async function importShipway(
 
   const saveState = async () => {
     if (opts.persistState === false) return;
-    await db.from("couriers").update({ settings: { ...settings, import_state: state } as unknown as Json }).eq("id", shipway.id);
+    await db.from("couriers").update({ settings: { ...settings, import_state: state } as unknown as NonNullable<Json> }).eq("id", shipway.id);
   };
   const outOfTime = () => Date.now() - started > budget;
 

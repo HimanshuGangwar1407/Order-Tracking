@@ -49,7 +49,8 @@ Full design, schema and data flows: `docs/ARCHITECTURE.md`. How to add a courier
   (or `npm run seed:demo -- --reset` to reload). `npm run smoke` and `npm run check:pages`
   create and delete their own temporary users/shipments.
 - **pg_cron jobs** (all call `invoke_cron_route`): `poll-tracking` (*/15), `import-shipments`
-  (:07/:22/:37/:52; replaced `sync-shipway-orders` on 2026-12-01), `scan-exceptions` (*/30), `send-notifications` (*/5), `run-reports` (hourly :05).
+  (:07/:22/:37/:52; replaced `sync-shipway-orders` on 2026-12-01), `scan-exceptions` (*/30), `send-notifications` (*/5), `run-reports` (hourly :05), `cod-reconcile` (daily 02:40 IST, migration
+  `20261201000008`, applied with the deploy of `feature/cod-remittance`).
 - **pg_cron polling is LIVE** since 2026-11-30: job `poll-tracking` (every 15 min) calls
   `invoke_cron_route`, which POSTs to Vault `app_url` (= https://ordertracking-phi.vercel.app)
   with Vault `cron_secret` (= `CRON_SECRET`). Responses: `net._http_response`. If `CRON_SECRET`
@@ -228,3 +229,18 @@ Notes:
   `RESEND_API_KEY` / `EMAIL_FROM` for email. Merge this branch to main to make the new cron routes live
   (the pg_cron jobs already call them; until then they get 404s).
 - **Company name:** set in Settings. The user's request left it as the placeholder "[Company name]".
+
+## COD remittance (branch `feature/cod-remittance`, 2026-12-01)
+- **No courier documents a remittance API**: Shipway's 38-request Postman collection, Delhivery's doc
+  index (its "Invoice – Shipping Charge API" only estimates charges) and Ekart's spec.yaml were all checked.
+  Remittances come from the courier's remittance report at `/cod-remittance/upload` (mapping saved in
+  `couriers.settings.remittance_mapping`); optional bank statement match by UTR at `/cod-remittance/bank`.
+- COD collected = delivered (trigger `shipments_cod_collected`); expected date = delivery + cycle
+  (`app_settings.cod_remittance_days`, per courier `couriers.settings.remittance_days`).
+- **Payer** = `aggregator_courier_id ?? courier_id`: Shipway pays the COD of parcels booked through it,
+  whoever carries them. A shipment's COD links to one remittance (`cod_records.remittance_id`); a second
+  remittance listing it is kept and flagged (`COD_REMITTED_TWICE`).
+- Migrations: `20261201000006` is applied to production; `20261201000007_cod_payer` and
+  `20261201000008_cod_cron` go out with the deploy (ask the user first).
+- `npm run cron:cod` runs the reconciliation locally. No real remittance reports uploaded yet, so all
+  delivered COD shows as pending.

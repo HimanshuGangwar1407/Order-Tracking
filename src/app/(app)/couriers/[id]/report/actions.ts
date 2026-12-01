@@ -99,7 +99,7 @@ export async function importReportAction(courierId: string, form: FormData): Pro
 
     const db = supabaseAdmin();
     // Remember the mapping for this courier: next time the same export imports in one click.
-    await db.from("couriers").update({ settings: { ...((courier.settings ?? {}) as Record<string, unknown>), report_mapping: mapping } as Json }).eq("id", courier.id);
+    await db.from("couriers").update({ settings: { ...((courier.settings ?? {}) as Record<string, unknown>), report_mapping: mapping } as NonNullable<Json> }).eq("id", courier.id);
 
     let imported = 0;
     let updated = 0;

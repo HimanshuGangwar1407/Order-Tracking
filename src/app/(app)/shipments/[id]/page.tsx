@@ -30,6 +30,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SOURCE_TEXT: Record<string, string> = { shipway: "imported from Shipway", delhivery: "imported from Delhivery", ekart: "imported from Ekart", report: "imported from a courier report", awb_list: "added from an AWB list", spreadsheet: "imported from a spreadsheet" };
 const FINAL = new Set(["DELIVERED", "RTO_DELIVERED", "CANCELLED", "LOST"]);
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
+/** Today (yyyy-mm-dd, IST), for comparing with expected remittance dates. */
+const istToday = (now = Date.now()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(now));
 
 /** "On time" / "2 days late" / "3 days overdue" against the expected delivery date. */
 function compareWithEdd(eddDate: string | null, deliveredAt: string | null, status: string, now = Date.now()) {
@@ -282,14 +284,32 @@ export default async function ShipmentDetailPage({ params, searchParams }: PageP
             />
           </Card>
 
-          {s.payment_type === "COD" ? (
+          {s.payment_type === "COD" || cod ? (
             <Card title="Cash on delivery">
               <DefinitionList
                 items={[
                   ["Amount", formatMoney(cod?.amount ?? s.cod_amount, s.currency)],
                   ["Status", cod ? { PENDING: "Pending", COLLECTED: "Collected by courier", REMITTED: "Remitted", DISPUTED: "Disputed" }[cod.status] : "Pending"],
                   ["Collected", cod?.collected_at ? formatDateTime(cod.collected_at, tz) : null],
-                  ["Remitted", cod?.remitted_at ? `${formatDate(cod.remitted_at, tz)}${cod.remittance_ref ? ` · ${cod.remittance_ref}` : ""}` : null],
+                  [
+                    "Expected remittance",
+                    cod?.status === "COLLECTED" && cod.expected_remittance_on ? (
+                      <span className={cod.expected_remittance_on < istToday() ? "font-medium text-red-700" : undefined}>
+                        {formatDate(`${cod.expected_remittance_on}T12:00:00+05:30`, tz)}
+                        {cod.expected_remittance_on < istToday() ? " · overdue" : ""}
+                      </span>
+                    ) : null,
+                  ],
+                  ["Remitted", cod?.remitted_at ? `${formatDate(cod.remitted_at, tz)}${cod.remitted_amount !== null ? ` · ${formatMoney(cod.remitted_amount, s.currency)}` : ""}` : null],
+                  [
+                    "Remittance",
+                    cod?.remittance_id ? (
+                      <Link href={`/cod-remittance/${cod.remittance_id}`} className="text-brand-700 hover:underline">
+                        {cod.remittance_ref ?? "View"}
+                      </Link>
+                    ) : (cod?.remittance_ref ?? null),
+                  ],
+                  ["UTR", cod?.utr ?? null],
                   ["Notes", cod?.notes ?? null],
                 ]}
               />

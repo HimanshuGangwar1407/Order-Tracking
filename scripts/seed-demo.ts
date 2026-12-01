@@ -37,7 +37,7 @@ export async function removeDemo() {
   const { data: pods } = await db.from("proof_of_delivery").select("signature_path, photo_path, shipment:shipments!inner(is_demo)").eq("shipment.is_demo", true);
   const files = (pods ?? []).flatMap((p) => [p.signature_path, p.photo_path]).filter((p): p is string => Boolean(p));
   for (let i = 0; i < files.length; i += 100) await db.storage.from("pods").remove(files.slice(i, i + 100));
-  for (const table of ["shipments", "customers", "products"] as const) {
+  for (const table of ["remittances", "shipments", "customers", "products"] as const) {
     const { error } = await db.from(table).delete().eq("is_demo", true);
     if (error) throw new Error(`delete ${table}: ${error.message}`);
   }
@@ -77,7 +77,9 @@ async function main() {
   await insert("shipment_items", data.items);
   await insert("tracking_events", data.events, 500);
   await insert("proof_of_delivery", data.pods);
+  await insert("remittances", data.remittances);
   await insert("cod_records", data.cod);
+  await insert("remittance_items", data.remittanceItems);
   await insert("rto_records", data.rto);
   await insert("exceptions", data.exceptions);
   await insert("exception_notes", data.exceptionNotes);

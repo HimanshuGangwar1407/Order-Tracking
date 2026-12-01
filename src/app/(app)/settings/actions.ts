@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { redateExpected } from "@/server/remittance/save";
 import type { ActionResult } from "@/components/forms";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -72,6 +73,7 @@ const trackingSchema = z.object({
   polling_interval_minutes: z.coerce.number().int().min(15, "Polling interval: at least 15 minutes").max(1440),
   default_sla_days: z.coerce.number().int().min(1).max(90),
   import_backfill_days: z.coerce.number().int().min(1, "Import history: at least 1 day").max(365, "Import history: at most 365 days"),
+  cod_remittance_days: z.coerce.number().int().min(0, "COD remittance cycle: 0 to 90 days").max(90, "COD remittance cycle: 0 to 90 days"),
 });
 
 export async function saveTrackingSettingsAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
@@ -80,10 +82,13 @@ export async function saveTrackingSettingsAction(_prev: ActionResult | null, for
   const parsed = trackingSchema.safeParse(formObject(form));
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]!.message };
   const db = await supabaseServer();
+  const { data: before } = await db.from("app_settings").select("cod_remittance_days").maybeSingle();
   const { error } = await db.from("app_settings").update({ ...parsed.data }).eq("id", true);
   if (error) return { ok: false, message: `Saving failed: ${error.message}` };
+  // A new COD remittance cycle re-dates the COD couriers still owe (those without their own cycle).
+  const redated = before?.cod_remittance_days !== parsed.data.cod_remittance_days ? await redateExpected(supabaseAdmin()) : 0;
   revalidatePath("/", "layout");
-  return { ok: true, message: "Tracking settings saved." };
+  return { ok: true, message: `Tracking settings saved.${redated ? ` ${redated} pending COD re-dated.` : ""}` };
 }
 
 const LOGO_TYPES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg" };

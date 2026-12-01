@@ -91,6 +91,9 @@ export function TrackingForm({ settings, timezones }: { settings: AppSettings; t
         <Field label="Import history (days)" hint="How far back the automatic import reads courier accounts on its first run (Shipway). Raising it later imports the extra days.">
           <TextInput name="import_backfill_days" type="number" min={1} max={365} defaultValue={settings.importBackfillDays} required />
         </Field>
+        <Field label="COD remittance cycle (days)" hint="Days from delivery until a courier is expected to remit the COD; later counts as overdue. Each courier can override it on COD & Remittance.">
+          <TextInput name="cod_remittance_days" type="number" min={0} max={90} defaultValue={settings.codRemittanceDays} required />
+        </Field>
       </div>
       <SubmitButton>Save tracking settings</SubmitButton>
     </ActionForm>
