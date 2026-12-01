@@ -5,7 +5,7 @@ import { getCourierEnvStatus, readCourierCredentials } from "@/lib/couriers/env"
 import { shipwayCourier } from "@/lib/couriers/shipway/adapter";
 import { CourierNotConfigured } from "@/lib/couriers/types";
 import { carrierCode, importShipway, istDate, shipwayOrderToImport } from "./shipway-orders";
-import { shipmentFields } from "./record";
+import { findUnchanged, shipmentFields, stableJson } from "./record";
 import { ekartWebhookRefs } from "./webhook-discovery";
 
 /** First order of the docs' "Orders using diff parameter" → Successful example (trimmed). */
@@ -153,5 +153,32 @@ describe("Ekart webhook discovery", () => {
     expect(ekartWebhookRefs({ hello: 1 })).toEqual([]);
     expect(ekartWebhookRefs({ id: "x; drop table" })).toEqual([]);
     expect(ekartWebhookRefs(null)).toEqual([]);
+  });
+});
+
+describe("skipping unchanged orders", () => {
+  it("compares payloads regardless of key order (jsonb reorders keys)", () => {
+    expect(stableJson({ b: 1, a: { d: [1, { y: 2, x: 1 }], c: null } })).toBe(stableJson({ a: { c: null, d: [1, { x: 1, y: 2 }] }, b: 1 }));
+    expect(stableJson({ a: 1 })).not.toBe(stableJson({ a: "1" }));
+  });
+
+  it("skips only orders stored with the same AWB and the same payload", async () => {
+    const stored = [
+      { order_no: "1001", awb: "AWB1", raw_import: { status: "DEL", order_id: "1001" } },
+      { order_no: "1002", awb: null, raw_import: { order_id: "1002", status: "O" } },
+    ];
+    // Minimal query-builder stub: every filter returns itself; awaiting gives the stored rows.
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "in"]) q[m] = () => q;
+    q.then = (ok: (v: unknown) => unknown) => ok({ data: stored });
+    const db = { from: () => q } as never;
+    const rec = (orderNo: string, awb: string | null, raw: Record<string, unknown>) => ({ orderNo, awb, raw }) as never;
+    const skip = await findUnchanged(db, [
+      rec("1001", "awb1", { order_id: "1001", status: "DEL" }), // same (AWB case and key order differ)
+      rec("1001", "AWB1", { order_id: "1001", status: "RTO" }), // status changed
+      rec("1002", "NEWAWB", { order_id: "1002", status: "O" }), // AWB newly assigned
+      rec("1003", null, { order_id: "1003" }), // new order
+    ], "shipway-id");
+    expect([...skip]).toEqual([0]);
   });
 });

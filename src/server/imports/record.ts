@@ -102,6 +102,42 @@ export function shipmentFields(r: ImportedShipment): TablesUpdate<"shipments"> {
   return f;
 }
 
+/** JSON with object keys sorted (Postgres jsonb reorders keys, so plain JSON.stringify can't compare). */
+export function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.keys(v as Record<string, unknown>)
+      .filter((k) => (v as Record<string, unknown>)[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v ?? null);
+}
+
+/**
+ * Records that are already stored exactly as the source sends them now (same order no., same AWB,
+ * same raw payload, already linked to this aggregator): one query per page, so re-reading
+ * unchanged orders every 15 minutes costs almost nothing. Returns the indexes to skip.
+ */
+export async function findUnchanged(db: Db, records: ImportedShipment[], aggregatorCourierId: string): Promise<Set<number>> {
+  const orderNos = [...new Set(records.map((r) => clean(r.orderNo)).filter((v): v is string => Boolean(v)))];
+  const skip = new Set<number>();
+  if (!orderNos.length) return skip;
+  const { data } = await db
+    .from("shipments")
+    .select("order_no, awb, raw_import")
+    .eq("is_demo", false)
+    .eq("aggregator_courier_id", aggregatorCourierId)
+    .in("order_no", orderNos);
+  const stored = new Map((data ?? []).map((s) => [`${s.order_no}|${normAwb(s.awb) ?? ""}`, stableJson(s.raw_import)]));
+  records.forEach((r, i) => {
+    const key = `${clean(r.orderNo)}|${normAwb(r.awb) ?? ""}`;
+    if (stored.has(key) && stored.get(key) === stableJson(r.raw)) skip.add(i);
+  });
+  return skip;
+}
+
 /** Find the shipment this record is: same AWB (any courier), else same order no. from the same source/courier. */
 async function findExisting(db: Db, r: ImportedShipment, ctx: UpsertContext) {
   const awb = normAwb(r.awb);

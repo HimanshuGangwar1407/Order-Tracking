@@ -3,7 +3,7 @@ import { courierFetch, readJson } from "../http";
 import { parseIndiaTime } from "../time";
 import type { AdapterConfig, CarrierAdapter, CreateShipmentInput, CreateShipmentResult, CourierTrackingEvent, TrackingRequest, TrackingResult, WebhookRequest, WebhookTrackingUpdate } from "../types";
 import { CourierError, CourierNotConfigured, defineCourier, NotImplementedByAdapter } from "../types";
-import { SHIPWAY_STATUS_LABELS, shipwayStatusMap } from "./status-map";
+import { isShipwayDelivered, SHIPWAY_STATUS_LABELS, shipwayStatusMap } from "./status-map";
 import { cancelResponseSchema, pincodeResponseSchema, pushOrderResponseSchema, trackResponseSchema, webhookSchema, type ShipwayTrackItem, type ShipwayWebhook } from "./types";
 
 /**
@@ -74,7 +74,7 @@ export function createShipwayAdapter(config: AdapterConfig, options: ShipwayAdap
         events: shipwayTrackToEvents(item),
         edd: null,
         consignee: { name: detail?.consignee_name?.trim() || null, city: detail?.destination?.trim() || null },
-        pod: item.tracking_details.shipment_status === "DEL" && detail?.delivered_to?.trim() ? { receiverName: detail.delivered_to.trim() } : null,
+        pod: isShipwayDelivered(item.tracking_details.shipment_status) && detail?.delivered_to?.trim() ? { receiverName: detail.delivered_to.trim() } : null,
         raw: items,
       };
     },
@@ -274,11 +274,11 @@ export function shipwayTrackToEvents(item: ShipwayTrackItem): CourierTrackingEve
 
   const newest = newestEvent(events);
   const detail = d.shipment_details?.[0];
-  const fallbackDate = d.shipment_status === "DEL" ? detail?.delivered_date : detail?.pickup_date;
+  const fallbackDate = isShipwayDelivered(d.shipment_status) ? detail?.delivered_date : detail?.pickup_date;
   const occurredAt = newest?.occurredAt ?? (fallbackDate ? parseIndiaTime(fallbackDate) : null);
   if (occurredAt) {
     events.push({
-      rawStatus: SHIPWAY_STATUS_LABELS[d.shipment_status] ?? detail?.current_status ?? d.shipment_status,
+      rawStatus: shipwayStatusLabel(d.shipment_status, detail?.current_status),
       rawCode: d.shipment_status,
       description: statusDescription(d.reason_code, d.description, detail?.courier_name),
       location: newest?.location ?? null,
@@ -331,4 +331,18 @@ function newestEvent(events: CourierTrackingEvent[]): CourierTrackingEvent | und
 function statusDescription(reasonCode: string | null | undefined, description: string | null | undefined, courier: string | null | undefined) {
   const reason = [reasonCode, description].filter(Boolean).join(": ");
   return [reason || null, courier ? `via ${courier}` : null].filter(Boolean).join(" · ") || null;
+}
+
+/** Readable label for a Shipway status: the documented label for a code, else the word form title-cased ("RTO IN TRANSIT" → "RTO In Transit"). */
+export function shipwayStatusLabel(status: string, carrierStatus?: string | null): string {
+  const s = status.trim();
+  if (SHIPWAY_STATUS_LABELS[s.toUpperCase()]) return SHIPWAY_STATUS_LABELS[s.toUpperCase()]!;
+  if (/\s/.test(s) || s.length > 5) {
+    return s
+      .toLowerCase()
+      .split(/\s+/)
+      .map((w) => (w === "rto" || w === "awb" ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+      .join(" ");
+  }
+  return carrierStatus?.trim() || s;
 }
