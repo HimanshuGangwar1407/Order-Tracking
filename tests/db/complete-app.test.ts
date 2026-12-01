@@ -129,3 +129,25 @@ describe("reporting functions", () => {
     expect(regions.rows.map((r) => r.state)).toContain("Delhi");
   });
 });
+
+describe("period filters use the shipment date (order date, else created)", () => {
+  it("an imported shipment counts on its order date, not on the import day", async () => {
+    const imported = await shipment("DATE-IMPORTED", false, "order_date='2026-10-20T10:00:00+05:30'");
+    const manual = await shipment("DATE-MANUAL", false);
+    const row = await db.query<{ id: string; shipment_date: string }>(`select id, shipment_date::text from public.shipments where id in ($1, $2)`, [imported, manual]);
+    const byId = new Map(row.rows.map((r) => [r.id, r.shipment_date]));
+    expect(byId.get(imported)).toMatch(/^2026-10-20 04:30:00/); // stored UTC
+    expect(byId.get(manual)).toBeTruthy(); // falls back to created_at
+
+    const kpis = (from: string, to: string) =>
+      asUser(db, management, () => db.query<{ k: { total: number } }>(`select public.dashboard_kpis($1, $2) as k`, [from, to])).then((r) => Number(r.rows[0]!.k.total));
+    const october = await kpis("2026-10-20T00:00:00+05:30", "2026-10-21T00:00:00+05:30");
+    expect(october).toBe(1);
+    const perDay = await asUser(db, management, () =>
+      db.query<{ day: string; total: number }>(`select day::text, total from public.shipments_per_day($1, $2, 'Asia/Kolkata')`, ["2026-10-01T00:00:00+05:30", "2026-11-01T00:00:00+05:30"]),
+    );
+    expect(perDay.rows).toEqual([{ day: "2026-10-20", total: 1 }]);
+    // Generated: can't be written directly.
+    await expect(db.query(`update public.shipments set shipment_date = now() where id = $1`, [imported])).rejects.toThrow(/generated|can only be updated/i);
+  });
+});

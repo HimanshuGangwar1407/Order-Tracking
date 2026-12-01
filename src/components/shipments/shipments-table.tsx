@@ -28,6 +28,7 @@ export interface TableRow {
   current_status_at: string;
   last_location: string | null;
   created_at: string;
+  shipment_date: string;
   dispatched_at: string | null;
   edd: string | null;
   delivered_at: string | null;
@@ -46,7 +47,7 @@ const COLUMNS: { key: ColKey; label: string; sort?: string; defaultOn: boolean }
   { key: "destination", label: "Destination", sort: "city", defaultOn: true },
   { key: "payment", label: "Payment", defaultOn: true },
   { key: "value", label: "Value", sort: "value", defaultOn: false },
-  { key: "created", label: "Created", sort: "created", defaultOn: true },
+  { key: "created", label: "Date", sort: "created", defaultOn: true },
   { key: "dispatched", label: "Dispatched", sort: "dispatched", defaultOn: false },
   { key: "edd", label: "EDD", sort: "edd", defaultOn: true },
   { key: "updated", label: "Last update", sort: "updated", defaultOn: false },
@@ -163,7 +164,7 @@ export function ShipmentsTable({
       case "value":
         return formatMoney(s.declared_value, s.currency);
       case "created":
-        return formatDate(s.created_at, timeZone);
+        return formatDate(s.shipment_date, timeZone);
       case "dispatched":
         return formatDate(s.dispatched_at, timeZone);
       case "edd":
