@@ -26,7 +26,8 @@
     "cron:reports": "node --env-file-if-exists=.env.local scripts/cron.mjs run-reports",
     "cron:notifications": "node --env-file-if-exists=.env.local scripts/cron.mjs send-notifications",
     "e2e": "playwright test",
-    "cron:import": "node --env-file-if-exists=.env.local scripts/cron.mjs import-shipments"
+    "cron:import": "node --env-file-if-exists=.env.local scripts/cron.mjs import-shipments",
+    "cron:cod": "node --env-file-if-exists=.env.local scripts/cron.mjs cod-reconcile"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

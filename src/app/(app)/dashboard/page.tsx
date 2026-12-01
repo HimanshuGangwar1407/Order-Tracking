@@ -42,7 +42,7 @@ function period(sp: Record<string, string | string[] | undefined>, now = Date.no
   }
   const fromTs = `${from}T00:00:00+05:30`;
   const toTs = new Date(Date.parse(`${to}T00:00:00+05:30`) + DAY).toISOString();
-  return { key: RANGES.some(([k]) => k === key) || key === "custom" ? key : "30d", from, to, fromTs, toTs };
+  return { key: RANGES.some(([k]) => k === key) || key === "custom" ? key : "30d", from, to, fromTs, toTs, today: istDate(now) };
 }
 
 export default async function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
@@ -52,7 +52,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const tz = settings.timezone;
   const db = await supabaseServer();
 
-  const [kpiRes, perDayRes, perfRes, statusRes, recentRes, excRes, anyRes] = await Promise.all([
+  const [kpiRes, perDayRes, perfRes, statusRes, recentRes, excRes, anyRes, codRes] = await Promise.all([
     db.rpc("dashboard_kpis", { from_ts: p.fromTs, to_ts: p.toTs }),
     db.rpc("shipments_per_day", { from_ts: p.fromTs, to_ts: p.toTs, tz }),
     db.rpc("courier_performance", { from_ts: p.fromTs, to_ts: p.toTs, by_state: false }),
@@ -60,13 +60,18 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     db.from("shipments").select("id, awb, order_no, current_status, shipment_date, ship_to_name, ship_to_city, courier:couriers(name)").order("shipment_date", { ascending: false }).limit(8),
     db.from("exceptions").select("id, type, priority, opened_at, shipment:shipments(id, awb, order_no)").neq("status", "RESOLVED").order("opened_at", { ascending: false }).limit(8),
     db.from("shipments").select("id", { count: "exact", head: true }),
+    // COD the couriers hold (delivered, not yet remitted), as of today: real shipments only.
+    db.from("cod_records").select("amount, expected_remittance_on, shipment:shipments!inner(is_demo)").eq("status", "COLLECTED").eq("shipment.is_demo", false).limit(20000),
   ]);
+  const todayIst = p.today;
+  const codHeld = (codRes.data ?? []).reduce((s, c) => s + Number(c.amount), 0);
+  const codOverdue = (codRes.data ?? []).filter((c) => c.expected_remittance_on && c.expected_remittance_on < todayIst).reduce((s, c) => s + Number(c.amount), 0);
   const k = (kpiRes.data ?? {}) as Record<string, number>;
   const n = (key: string) => Number(k[key] ?? 0);
   const total = n("total");
   const qs = (status: string) => `/shipments?${new URLSearchParams({ status, from: p.from, to: p.to })}`;
 
-  const tiles: { label: string; value: string; href: string; tone?: string; sub?: string }[] = [
+  const tiles: { label: string; value: string; href: string; tone?: string; sub?: string; subTone?: string }[] = [
     { label: "Total shipments", value: String(total), href: `/shipments?from=${p.from}&to=${p.to}` },
     { label: "In transit", value: String(n("in_transit")), href: qs("PICKED_UP,IN_TRANSIT,AT_HUB"), tone: "text-blue-700" },
     { label: "Out for delivery", value: String(n("out_for_delivery")), href: qs("OUT_FOR_DELIVERY"), tone: "text-blue-700" },
@@ -74,7 +79,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     { label: "Delayed", value: String(n("delayed")), href: `/shipments?delayed=1&from=${p.from}&to=${p.to}`, tone: "text-amber-700" },
     { label: "Exceptions open", value: String(n("exceptions_open")), href: "/exceptions", tone: "text-red-700" },
     { label: "RTO", value: String(n("rto")), href: qs("RTO_INITIATED,RTO_DELIVERED"), tone: "text-red-700" },
-    { label: "COD pending", value: `₹${Math.round(n("cod_pending_amount")).toLocaleString("en-IN")}`, href: "/cod-returns", sub: "not yet remitted" },
+    { label: "COD pending remittance", value: `₹${Math.round(codHeld).toLocaleString("en-IN")}`, href: codOverdue ? "/cod-remittance?tab=pending&overdue=1" : "/cod-remittance?tab=pending", tone: codOverdue ? "text-amber-700" : undefined, sub: codOverdue ? `₹${Math.round(codOverdue).toLocaleString("en-IN")} overdue` : "delivered, not yet remitted", subTone: codOverdue ? "text-red-700 font-medium" : undefined },
   ];
 
   const perDay = (perDayRes.data ?? []).map((d) => ({ day: d.day, label: new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(new Date(`${d.day}T12:00:00Z`)), total: Number(d.total) }));
@@ -139,7 +144,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
               <Link key={t.label} href={t.href} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-100">
                 <p className="text-xs font-medium text-slate-500">{t.label}</p>
                 <p className={clsx("mt-1 truncate text-2xl font-semibold tabular-nums text-slate-900", t.value.length > 8 && "text-xl", t.tone)} title={t.value}>{t.value}</p>
-                {t.sub ? <p className="text-xs text-slate-500">{t.sub}</p> : null}
+                {t.sub ? <p className={clsx("text-xs text-slate-500", t.subTone)}>{t.sub}</p> : null}
               </Link>
             ))}
           </div>

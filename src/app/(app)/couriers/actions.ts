@@ -92,7 +92,7 @@ export async function saveBookingSettingsAction(courierId: string, code: string,
   const { data: courier } = await db.from("couriers").select("settings").eq("id", courierId).maybeSingle();
   if (!courier) return { ok: false, message: "Courier not found." };
   const settings = { ...((courier.settings ?? {}) as Record<string, unknown>), create_defaults: defaults };
-  const { error } = await db.from("couriers").update({ settings: settings as Json }).eq("id", courierId);
+  const { error } = await db.from("couriers").update({ settings: settings as NonNullable<Json> }).eq("id", courierId);
   if (error) return { ok: false, message: error.message };
   await audit(db, { actorId: userId, action: "courier.booking_settings", entity: "couriers", entityId: courierId, meta: { keys: Object.keys(defaults) } });
   revalidatePath("/couriers");

@@ -71,6 +71,9 @@ export interface DemoData {
   events: Record<string, unknown>[];
   pods: Record<string, unknown>[];
   cod: Record<string, unknown>[];
+  /** Weekly COD remittances per courier for the REMITTED demo COD (is_demo). */
+  remittances: Record<string, unknown>[];
+  remittanceItems: Record<string, unknown>[];
   rto: Record<string, unknown>[];
   exceptions: Record<string, unknown>[];
   exceptionNotes: Record<string, unknown>[];
@@ -87,7 +90,7 @@ export function generateDemoData(opts: { now: Date; couriers: DemoCourier[]; cou
   const now = opts.now.getTime();
   const count = opts.count ?? 300;
   const byCode = new Map(opts.couriers.map((c) => [c.code, c]));
-  const out: DemoData = { products: [], customers: [], shipments: [], items: [], events: [], pods: [], cod: [], rto: [], exceptions: [], exceptionNotes: [], shipmentNotes: [], signatures: [] };
+  const out: DemoData = { products: [], customers: [], shipments: [], items: [], events: [], pods: [], cod: [], remittances: [], remittanceItems: [], rto: [], exceptions: [], exceptionNotes: [], shipmentNotes: [], signatures: [] };
 
   for (const p of DEMO_PRODUCTS) out.products.push({ id: randomUUID(), sku: p.sku, name: p.name, is_demo: true });
 
@@ -250,6 +253,7 @@ export function generateDemoData(opts: { now: Date; couriers: DemoCourier[]; cou
         remittance_ref: codStatus === "REMITTED" ? `UTR${rng.int(100000000, 999999999)}` : null,
         remitted_amount: codStatus === "REMITTED" ? declared : null,
         notes: codStatus === "DISPUTED" ? "Shipment lost: claim raised with courier" : null,
+        expected_remittance_on: status === "DELIVERED" ? new Date(Date.parse(state.delivered_at!) + 7 * D).toISOString().slice(0, 10) : null,
       });
     }
 
@@ -321,7 +325,42 @@ export function generateDemoData(opts: { now: Date; couriers: DemoCourier[]; cou
       });
     }
   }
+  addDemoRemittances(out, rng);
   return out;
+}
+
+/** Group the REMITTED demo COD into one remittance per courier and week, with realistic deductions. */
+function addDemoRemittances(out: DemoData, rng: ReturnType<typeof createRng>) {
+  const shipments = new Map(out.shipments.map((s) => [s.id as string, s]));
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const c of out.cod) {
+    if (c.status !== "REMITTED" || !c.remitted_at) continue;
+    const s = shipments.get(c.shipment_id as string)!;
+    const d = new Date(c.remitted_at as string);
+    const monday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - ((d.getUTCDay() + 6) % 7)));
+    const key = `${s.courier_id}|${monday.toISOString().slice(0, 10)}`;
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  let n = 0;
+  for (const [key, cods] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+    const [courierId, week] = key.split("|") as [string, string];
+    const id = randomUUID();
+    const ref = `DEMO-REM-${week.replace(/-/g, "")}-${++n}`;
+    const utr = `DEMOUTR${rng.int(10000000, 99999999)}`;
+    const gross = Math.round(cods.reduce((s, c) => s + Number(c.amount), 0) * 100) / 100;
+    const freight = Math.round(cods.length * rng.int(45, 75) * 100) / 100;
+    const codCharges = Math.round(gross * 0.02 * 100) / 100;
+    const remittedOn = new Date(Date.parse(`${week}T00:00:00Z`) + 4 * D).toISOString().slice(0, 10);
+    out.remittances.push({ id, courier_id: courierId, remittance_ref: ref, utr, remitted_on: remittedOn, gross_amount: gross, freight_deduction: freight, cod_charges: codCharges, rto_charges: 0, other_deductions: 0, net_amount: Math.round((gross - freight - codCharges) * 100) / 100, status: "REMITTED", source: "demo", is_demo: true });
+    for (const c of cods) {
+      const s = shipments.get(c.shipment_id as string)!;
+      out.remittanceItems.push({ remittance_id: id, shipment_id: s.id, awb: s.awb, order_no: s.order_no, cod_amount: c.amount, delivered_on: (c.collected_at as string | null)?.slice(0, 10) ?? null });
+      c.remittance_id = id;
+      c.remittance_ref = ref;
+      c.utr = utr;
+      c.remitted_at = `${remittedOn}T12:00:00+05:30`;
+    }
+  }
 }
 
 function pickOutcome(rng: Rng, age: number): Outcome {

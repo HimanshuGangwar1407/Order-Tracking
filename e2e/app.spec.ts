@@ -88,6 +88,41 @@ test.describe("Admin", () => {
     expect(count).toBe(2);
   });
 
+  test("upload a COD remittance report twice: one remittance, shipments linked, no duplicates", async ({ page }) => {
+    const i = info();
+    const { data: c } = await adminDb().from("couriers").select("id, name").eq("adapter_key", "delhivery").single();
+    const file = join(tmpdir(), `e2e-remittance-${i.run}.csv`);
+    // Uses the two shipments the report test above created (AWBs E2E<run>R1 and R2).
+    writeFileSync(
+      file,
+      [
+        "Remittance ID,UTR No,Remittance Date,AWB Number,COD Amount,Freight Charges,COD Charges",
+        `E2E-${i.run}-REM,UTR${i.run}X,28-11-2026,E2E${i.run}R1,499,40,10`,
+        `E2E-${i.run}-REM,UTR${i.run}X,28-11-2026,E2E${i.run}NOTINAPP,100,0,0`,
+      ].join("\n"),
+    );
+    for (const round of [1, 2]) {
+      await page.goto(`/cod-remittance/upload?courier=${c!.id}`, { waitUntil: "networkidle" });
+      await page.getByLabel("Remittance report file").setInputFiles(file);
+      await expect(page.getByText(/1\s*remittance with\s*2\s*shipment lines/)).toBeVisible();
+      await expect(page.getByText(/gross ₹599(\.00)?, deductions ₹50(\.00)?, net ₹549(\.00)?/)).toBeVisible();
+      await page.getByRole("button", { name: "Import 1 remittance" }).click();
+      await expect(page.getByText(round === 1 ? /1 new remittance, 0 updated/ : /0 new remittances, 1 updated/)).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText(/1 AWB is not in the app/)).toBeVisible();
+    }
+    const db = adminDb();
+    const { data: rems } = await db.from("remittances").select("id, net_amount, utr").eq("remittance_ref", `E2E-${i.run}-REM`);
+    expect(rems).toHaveLength(1);
+    expect(Number(rems![0]!.net_amount)).toBe(549);
+    const { count: items } = await db.from("remittance_items").select("id", { count: "exact", head: true }).eq("remittance_id", rems![0]!.id);
+    expect(items).toBe(2);
+    const { data: cod } = await db.from("cod_records").select("status, utr, remitted_amount, shipment:shipments!inner(awb)").eq("shipment.awb", `E2E${i.run}R1`).single();
+    expect(cod).toMatchObject({ status: "REMITTED", utr: `UTR${i.run}X` });
+    await page.goto(`/cod-remittance/${rems![0]!.id}`);
+    await expect(page.getByText(`E2E${i.run}NOTINAPP`)).toBeVisible();
+    await expect(page.getByRole("link", { name: `E2E${i.run}R1` })).toBeVisible();
+  });
+
   test("track several AWBs at once and open a shipment", async ({ page }) => {
     const { data } = await adminDb().from("shipments").select("awb").eq("is_demo", true).not("awb", "is", null).limit(2);
     test.skip(!data || data.length < 2, "needs demo data (npm run seed:demo)");
@@ -204,7 +239,7 @@ test.describe("Admin", () => {
 
   test("every main page fits a phone screen", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["/dashboard", "/shipments", "/shipments/new", "/track", "/exceptions", "/trace", "/cod-returns", "/couriers", "/reports", "/notifications", "/settings", "/users", "/audit"]) {
+    for (const path of ["/dashboard", "/shipments", "/shipments/new", "/track", "/exceptions", "/trace", "/cod-remittance", "/cod-remittance/upload", "/cod-returns", "/couriers", "/reports", "/notifications", "/settings", "/users", "/audit"]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       expect(await fitsWidth(page), `${path} scrolls sideways on mobile`).toBe(true);
@@ -230,13 +265,13 @@ test.describe("Management (view only)", () => {
   });
 
   test("can read everything but change nothing", async ({ page }) => {
-    for (const path of ["/dashboard", "/shipments", "/track", "/exceptions", "/trace", "/cod-returns", "/reports", "/audit"]) {
+    for (const path of ["/dashboard", "/shipments", "/track", "/exceptions", "/trace", "/cod-remittance", "/cod-returns", "/reports", "/audit"]) {
       const res = await page.goto(path);
       expect(res?.status(), path).toBe(200);
     }
     await page.goto("/shipments");
     await expect(page.getByRole("link", { name: "New shipment" })).toHaveCount(0);
-    for (const path of ["/settings", "/users", "/couriers", "/notifications", "/shipments/new"]) {
+    for (const path of ["/settings", "/users", "/couriers", "/notifications", "/shipments/new", "/cod-remittance/upload", "/cod-remittance/bank"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/dashboard/);
     }

@@ -22,10 +22,11 @@ export interface AppSettings {
   pollingIntervalMinutes: number;
   defaultSlaDays: number;
   importBackfillDays: number;
+  codRemittanceDays: number;
 }
 
 const COLUMNS =
-  "company_name, brand_color, timezone, logo_path, company_address, company_phone, company_email, company_website, gstin, support_email, no_scan_hours, polling_interval_minutes, default_sla_days, import_backfill_days";
+  "company_name, brand_color, timezone, logo_path, company_address, company_phone, company_email, company_website, gstin, support_email, no_scan_hours, polling_interval_minutes, default_sla_days, import_backfill_days, cod_remittance_days";
 
 type Row = {
   company_name: string;
@@ -42,6 +43,7 @@ type Row = {
   polling_interval_minutes: number;
   default_sla_days: number;
   import_backfill_days: number;
+  cod_remittance_days: number;
 };
 
 export function logoPublicUrl(path: string | null): string | null {
@@ -66,6 +68,7 @@ export function toSettings(row: Row | null): AppSettings {
     pollingIntervalMinutes: row?.polling_interval_minutes ?? 60,
     defaultSlaDays: row?.default_sla_days ?? 5,
     importBackfillDays: row?.import_backfill_days ?? 90,
+    codRemittanceDays: row?.cod_remittance_days ?? 7,
   };
 }
 

@@ -107,7 +107,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/audit">) {
                     <time className="text-xs text-slate-500">{formatDateTime(r.created_at, settings.timezone)}</time>
                   </div>
                   {changes.length ? (
-                    <ul className="mt-1 space-y-0.5 text-xs text-slate-600">
+                    <ul className="mt-1 space-y-0.5 text-xs text-slate-600 [overflow-wrap:anywhere]">
                       {changes.map((c) => (
                         <li key={c.field}>
                           <span className="font-medium">{c.field.replace(/_/g, " ")}</span>: {c.from} → {c.to}
@@ -116,7 +116,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/audit">) {
                     </ul>
                   ) : null}
                   {r.meta && Object.keys(r.meta as object).length ? (
-                    <p className="mt-1 text-xs text-slate-500">{JSON.stringify(r.meta).slice(0, 200)}</p>
+                    <p className="mt-1 text-xs text-slate-500 [overflow-wrap:anywhere]">{JSON.stringify(r.meta).slice(0, 200)}</p>
                   ) : null}
                 </li>
               );

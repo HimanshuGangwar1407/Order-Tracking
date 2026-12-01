@@ -4,7 +4,9 @@ import type { Database } from "@/lib/supabase/database.types";
 
 type Db = SupabaseClient<Database>;
 
-export const EXCEPTION_TYPES = ["SLA_BREACH", "NO_SCAN", "FAILED_DELIVERY", "ADDRESS_ISSUE", "RTO", "LOST", "DAMAGED", "UNKNOWN_STATUS"] as const;
+export const EXCEPTION_TYPES = ["SLA_BREACH", "NO_SCAN", "FAILED_DELIVERY", "ADDRESS_ISSUE", "RTO", "LOST", "DAMAGED", "UNKNOWN_STATUS", "COD_MISMATCH", "COD_NOT_REMITTED", "COD_REMITTED_TWICE"] as const;
+/** Raised by the COD reconciliation (src/server/remittance/reconcile.ts), not by the shipment scan. */
+export const COD_EXCEPTION_TYPES = ["COD_MISMATCH", "COD_NOT_REMITTED", "COD_REMITTED_TWICE"] as const satisfies readonly ExceptionType[];
 export type ExceptionType = (typeof EXCEPTION_TYPES)[number];
 export type Priority = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 
@@ -17,6 +19,9 @@ export const TYPE_TITLES: Record<ExceptionType, string> = {
   LOST: "Shipment lost",
   DAMAGED: "Shipment damaged",
   UNKNOWN_STATUS: "Unknown courier status",
+  COD_MISMATCH: "COD amount differs from the amount remitted",
+  COD_NOT_REMITTED: "Delivered COD not remitted by the expected date",
+  COD_REMITTED_TWICE: "COD remitted in more than one remittance",
 };
 export const TYPE_LABELS: Record<ExceptionType, string> = {
   SLA_BREACH: "SLA breach",
@@ -27,6 +32,9 @@ export const TYPE_LABELS: Record<ExceptionType, string> = {
   LOST: "Lost",
   DAMAGED: "Damaged",
   UNKNOWN_STATUS: "Unknown status",
+  COD_MISMATCH: "COD amount mismatch",
+  COD_NOT_REMITTED: "COD overdue",
+  COD_REMITTED_TWICE: "COD remitted twice",
 };
 const PRIORITY: Record<ExceptionType, Priority> = {
   SLA_BREACH: "MEDIUM",
@@ -37,7 +45,11 @@ const PRIORITY: Record<ExceptionType, Priority> = {
   LOST: "CRITICAL",
   DAMAGED: "CRITICAL",
   UNKNOWN_STATUS: "LOW",
+  COD_MISMATCH: "HIGH",
+  COD_NOT_REMITTED: "MEDIUM",
+  COD_REMITTED_TWICE: "HIGH",
 };
+export const EXCEPTION_PRIORITY = PRIORITY;
 
 export interface SlaRule {
   courier_id: string | null;
