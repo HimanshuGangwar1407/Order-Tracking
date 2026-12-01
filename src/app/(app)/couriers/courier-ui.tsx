@@ -6,7 +6,20 @@ import { Check, Copy, Power, RefreshCw } from "lucide-react";
 import { ActionForm, Field, SubmitButton, type ActionResult } from "@/components/forms";
 import { buttonClasses, inputClasses } from "@/components/ui";
 import type { BookingField } from "@/lib/couriers/booking-fields";
-import { saveBookingSettingsAction, setCourierEnabledAction, syncNowAction } from "./actions";
+import { importNowAction, saveBookingSettingsAction, setCourierEnabledAction, syncNowAction } from "./actions";
+
+export function ImportNowButton({ courierId, disabled }: { courierId: string; disabled?: boolean }) {
+  const [pending, start] = useTransition();
+  const [result, setResult] = useState<ActionResult | null>(null);
+  return (
+    <div className="flex flex-col gap-1">
+      <button type="button" disabled={pending || disabled} className={clsx(buttonClasses.primary, "w-fit px-2.5 py-1.5 text-xs")} onClick={() => start(async () => setResult(await importNowAction(courierId)))}>
+        <RefreshCw className={clsx("size-3.5", pending && "animate-spin")} aria-hidden /> {pending ? "Importing…" : "Import now"}
+      </button>
+      {result ? <p className={clsx("max-w-md text-xs [overflow-wrap:anywhere]", result.ok ? "text-emerald-700" : "text-red-600")}>{result.message}</p> : null}
+    </div>
+  );
+}
 
 export function SyncNowButton({ courierId, disabled }: { courierId: string; disabled?: boolean }) {
   const [pending, start] = useTransition();

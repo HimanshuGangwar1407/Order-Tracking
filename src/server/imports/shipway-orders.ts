@@ -1,187 +1,203 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, TablesInsert } from "@/lib/supabase/database.types";
+import type { Database, Json } from "@/lib/supabase/database.types";
 import { findCourierDefinition } from "@/lib/couriers/registry";
 import { getCourierEnvStatus, readCourierCredentials } from "@/lib/couriers/env";
 import { fetchShipwayOrdersPage, SHIPWAY_ORDERS_PAGE_SIZE, type ShipwayOrder } from "@/lib/couriers/shipway/orders";
+import { upsertImported, type ImportedShipment } from "./record";
 
 /**
- * Import Shipway orders as shipments, so everything booked in Shipway is tracked here without
- * typing it in. Runs from pg_cron (`/api/cron/sync-shipway-orders`, every 15 minutes) and
- * locally via `npm run cron:sync-shipway`.
+ * Shipway order import (GET /api/getorders: date range + page, 100 orders per page).
  *
- * - Only orders with a tracking number (AWB) and created in the last `days` days are imported.
- * - Existing shipments (same courier + AWB) are left alone: tracking keeps them current.
- * - New shipments get `next_poll_at = now`, so the next tracking poll fetches their status.
- * - Idempotent and safe to run twice; stops paging when the time budget runs out.
+ * - Backfill: the first runs walk back over the last N days (Settings → import_backfill_days,
+ *   default 90) in 7-day windows; progress is saved in couriers.settings.import_state so each
+ *   15-minute run continues where the last one stopped (no function call runs too long).
+ * - Ongoing: every run re-reads the last 3 days, so new orders and newly assigned AWBs arrive.
+ * - Orders carried by Delhivery or Ekart are tracked through that carrier's own API (when it's
+ *   connected) and linked to Shipway as the aggregator; others are tracked through Shipway.
  */
 type Db = SupabaseClient<Database>;
 
-export const SYNC_DAYS = 30;
-const MAX_PAGES = 20;
-const DEFAULT_BUDGET_MS = 25_000;
+const DAY = 86_400_000;
+const WINDOW_DAYS = 7;
+const RECENT_DAYS = 3;
+const MAX_PAGES_PER_WINDOW = 50;
 
-export type ShipmentInsert = TablesInsert<"shipments">;
-export type ItemInsert = Omit<TablesInsert<"shipment_items">, "shipment_id">;
-
-export type MappedOrder = { ok: true; shipment: Omit<ShipmentInsert, "courier_id">; items: ItemInsert[] } | { ok: false; reason: string };
-
-/** Shipway order → shipment row. Pure, so it's unit-tested without a database. */
-export function mapShipwayOrder(order: ShipwayOrder): MappedOrder {
-  const awb = order.tracking_number?.trim();
-  if (!awb || awb === "0") return { ok: false, reason: "no tracking number yet" };
-
-  const pick = (s: string | null | undefined, b: string | null | undefined) => (s?.trim() ? s.trim() : b?.trim() ? b.trim() : null);
-  const name = [order.s_firstname, order.s_lastname].map((v) => v?.trim()).filter(Boolean).join(" ") ||
-    [order.b_firstname, order.b_lastname].map((v) => v?.trim()).filter(Boolean).join(" ");
-  const address1 = pick(order.s_address, order.b_address);
-  const city = pick(order.s_city, order.b_city);
-  const postal = pick(order.s_zipcode, order.b_zipcode);
-  if (!name || !address1 || !city || !postal) return { ok: false, reason: "incomplete delivery address" };
-
-  const countryRaw = pick(order.s_country, order.b_country)?.toUpperCase() ?? "IN";
-  const country = /^[A-Z]{2}$/.test(countryRaw) ? countryRaw : "IN";
-  const total = toNumber(order.order_total);
-  const isCod = /\bcod\b|cash on delivery/i.test(order.payment_method ?? "");
-  const grams = toNumber(order.weight);
-
-  const items: ItemInsert[] = [];
-  for (const p of order.products ?? []) {
-    const qty = toNumber(p.product_quantity);
-    const sku = p.product_code?.trim();
-    // Quantity is only documented as product_quantity: without it, don't guess one.
-    if (!sku || !qty || qty <= 0 || !Number.isInteger(qty)) continue;
-    items.push({ sku, name: p.product?.trim() || sku, qty });
-  }
-
-  return {
-    ok: true,
-    shipment: {
-      order_no: order.order_id,
-      invoice_no: order.invoice_number?.trim() || null,
-      awb,
-      ship_to_name: name,
-      ship_to_phone: pick(order.s_phone, order.b_phone),
-      ship_to_email: order.email?.trim() || null,
-      ship_to_address1: address1,
-      ship_to_address2: pick(order.s_address_2, order.b_address_2),
-      ship_to_city: city,
-      ship_to_state: pick(order.s_state, order.b_state),
-      ship_to_postal_code: postal,
-      ship_to_country: country,
-      weight_kg: grams && grams > 0 ? Math.round(grams) / 1000 : null,
-      length_cm: positive(order.box_length),
-      width_cm: positive(order.box_breadth),
-      height_cm: positive(order.box_height),
-      declared_value: total !== null && total >= 0 ? total : null,
-      currency: "INR",
-      payment_type: isCod ? "COD" : "PREPAID",
-      cod_amount: isCod ? Math.max(0, total ?? 0) : null,
-    },
-    items,
-  };
+export interface ImportState {
+  backfill_target?: string; // oldest date to reach (yyyy-mm-dd)
+  backfill_cursor?: string; // backfill has covered [cursor, today]
+  backfill_page?: number; // next page inside the current backfill window
+  backfill_done?: boolean;
 }
 
-export interface SyncSummary {
+export interface ShipwayImportResult {
   configured: boolean;
   pages: number;
   seen: number;
   imported: number;
-  existing: number;
-  skipped: Record<string, number>;
+  updated: number;
+  skipped: number;
   invalid: number;
-  stoppedEarly: boolean;
-}
-
-export interface SyncOptions {
-  now?: Date;
-  days?: number;
-  budgetMs?: number;
-  env?: NodeJS.ProcessEnv;
-  fetch?: typeof fetch;
-}
-
-export async function syncShipwayOrders(db: Db, options: SyncOptions = {}): Promise<SyncSummary> {
-  const started = Date.now();
-  const now = options.now ?? new Date();
-  const budget = options.budgetMs ?? DEFAULT_BUDGET_MS;
-  const summary: SyncSummary = { configured: false, pages: 0, seen: 0, imported: 0, existing: 0, skipped: {}, invalid: 0, stoppedEarly: false };
-
-  const def = findCourierDefinition("shipway");
-  const env = options.env ?? process.env;
-  if (!def || !getCourierEnvStatus(def, env).configured) return summary;
-
-  const { data: courier, error } = await db
-    .from("couriers")
-    .select("id, is_enabled")
-    .eq("adapter_key", "shipway")
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw new Error(`Loading Shipway courier failed: ${error.message}`);
-  if (!courier || !courier.is_enabled) return summary;
-  summary.configured = true;
-
-  const credentials = readCourierCredentials(def, env);
-  const range = { dateFrom: istDate(now, -(options.days ?? SYNC_DAYS)), dateTo: istDate(now, 1) };
-
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    if (Date.now() - started > budget) {
-      summary.stoppedEarly = true;
-      break;
-    }
-    const result = await fetchShipwayOrdersPage(credentials, { ...range, page }, { fetch: options.fetch });
-    summary.pages++;
-    summary.seen += result.orders.length;
-    summary.invalid += result.invalid;
-
-    const rows: { shipment: ShipmentInsert; items: ItemInsert[] }[] = [];
-    for (const order of result.orders) {
-      const mapped = mapShipwayOrder(order);
-      if (!mapped.ok) {
-        summary.skipped[mapped.reason] = (summary.skipped[mapped.reason] ?? 0) + 1;
-        continue;
-      }
-      if (rows.some((r) => r.shipment.awb === mapped.shipment.awb)) continue; // same AWB twice on a page
-      rows.push({ shipment: { ...mapped.shipment, courier_id: courier.id, next_poll_at: now.toISOString() }, items: mapped.items });
-    }
-
-    if (rows.length > 0) {
-      const { data: inserted, error: insertError } = await db
-        .from("shipments")
-        .upsert(
-          rows.map((r) => r.shipment),
-          { onConflict: "courier_id,awb", ignoreDuplicates: true },
-        )
-        .select("id, awb");
-      if (insertError) throw new Error(`Importing Shipway orders failed: ${insertError.message}`);
-      summary.imported += inserted?.length ?? 0;
-      summary.existing += rows.length - (inserted?.length ?? 0);
-
-      const items = (inserted ?? []).flatMap((s) => (rows.find((r) => r.shipment.awb === s.awb)?.items ?? []).map((i) => ({ ...i, shipment_id: s.id })));
-      if (items.length > 0) {
-        const { error: itemsError } = await db.from("shipment_items").insert(items);
-        if (itemsError) throw new Error(`Importing Shipway order items failed: ${itemsError.message}`);
-      }
-    }
-
-    if (result.orders.length + result.invalid < SHIPWAY_ORDERS_PAGE_SIZE) break; // last page
-  }
-  return summary;
+  backfillDone: boolean;
+  backfillCursor: string | null;
+  createdIds: { id: string; awb: string | null }[];
+  errors: string[];
 }
 
 /** yyyy-mm-dd in India, `offsetDays` from `now`. */
 export function istDate(now: Date, offsetDays: number): string {
-  const shifted = new Date(now.getTime() + offsetDays * 86_400_000);
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(shifted);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now.getTime() + offsetDays * DAY));
 }
+const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 
-function toNumber(value: string | null | undefined): number | null {
-  if (value === null || value === undefined || value.trim() === "") return null;
-  const n = Number(value);
+const num = (v: string | null | undefined) => {
+  if (v === null || v === undefined || String(v).trim() === "") return null;
+  const n = Number(v);
   return Number.isFinite(n) ? n : null;
+};
+const pick = (a: string | null | undefined, b: string | null | undefined) => (a?.trim() ? a.trim() : b?.trim() ? b.trim() : null);
+
+/** Shipway order → imported shipment (every field the listing has). Pure: unit-tested. */
+export function shipwayOrderToImport(o: ShipwayOrder): ImportedShipment {
+  const name = [o.s_firstname, o.s_lastname].map((v) => v?.trim()).filter(Boolean).join(" ") || [o.b_firstname, o.b_lastname].map((v) => v?.trim()).filter(Boolean).join(" ") || null;
+  const total = num(o.order_total);
+  const isCod = /\bcod\b|cash on delivery|^c$/i.test(o.payment_method ?? "");
+  const grams = num(o.weight);
+  const awb = o.tracking_number?.trim();
+  return {
+    awb: awb && awb !== "0" ? awb : null,
+    orderNo: o.order_id,
+    invoiceNo: o.invoice_number ?? null,
+    customerName: name,
+    phone: pick(o.s_phone, o.b_phone),
+    email: o.email ?? null,
+    address1: pick(o.s_address, o.b_address),
+    address2: pick(o.s_address_2, o.b_address_2),
+    city: pick(o.s_city, o.b_city),
+    state: pick(o.s_state, o.b_state),
+    postalCode: pick(o.s_zipcode, o.b_zipcode),
+    country: pick(o.s_country, o.b_country),
+    // product_quantity is the documented quantity field; the listing's examples omit it (qty 1 then).
+    items: (o.products ?? [])
+      .filter((p) => p.product_code?.trim() || p.product?.trim())
+      .map((p) => ({ sku: (p.product_code ?? p.product ?? "").trim(), name: (p.product ?? p.product_code ?? "").trim(), qty: Math.max(1, Math.round(num(p.product_quantity) ?? 1)) })),
+    weightKg: grams && grams > 0 ? Math.round(grams) / 1000 : null,
+    lengthCm: num(o.box_length),
+    widthCm: num(o.box_breadth),
+    heightCm: num(o.box_height),
+    declaredValue: total,
+    currency: "INR",
+    paymentType: isCod ? "COD" : "PREPAID",
+    codAmount: isCod ? total : null,
+    orderDate: o.order_date ? `${o.order_date.replace(" ", "T")}+05:30` : null,
+    carrierName: o.name ?? o.carrier_title ?? null,
+    raw: o,
+  };
 }
 
-function positive(value: string | null | undefined): number | null {
-  const n = toNumber(value);
-  return n !== null && n > 0 ? n : null;
+/** Which of our couriers physically carries it (to track via its own API), from Shipway's carrier name. */
+export function carrierCode(name: string | null | undefined): "delhivery" | "ekart" | null {
+  const n = (name ?? "").toLowerCase();
+  if (/delhivery/.test(n)) return "delhivery";
+  if (/ekart/.test(n)) return "ekart";
+  return null;
+}
+
+export async function importShipway(
+  db: Db,
+  opts: {
+    now?: Date;
+    budgetMs?: number;
+    env?: NodeJS.ProcessEnv;
+    fetch?: typeof fetch;
+    /** false: only the recent window (tests / smoke). */
+    backfill?: boolean;
+    /** false: don't save import progress on the courier (tests / smoke). */
+    persistState?: boolean;
+  } = {},
+): Promise<ShipwayImportResult> {
+  const started = Date.now();
+  const now = opts.now ?? new Date();
+  const budget = opts.budgetMs ?? 35_000;
+  const out: ShipwayImportResult = { configured: false, pages: 0, seen: 0, imported: 0, updated: 0, skipped: 0, invalid: 0, backfillDone: false, backfillCursor: null, createdIds: [], errors: [] };
+  const def = findCourierDefinition("shipway");
+  const env = opts.env ?? process.env;
+  if (!def || !getCourierEnvStatus(def, env).configured) return out;
+
+  const { data: couriers } = await db.from("couriers").select("id, code, adapter_key, is_enabled, settings").in("adapter_key", ["shipway", "delhivery", "ekart"]);
+  const shipway = couriers?.find((c) => c.adapter_key === "shipway");
+  if (!shipway?.is_enabled) return out;
+  out.configured = true;
+  const carriers = new Map((couriers ?? []).filter((c) => c.is_enabled && c.adapter_key !== "shipway").map((c) => [c.adapter_key, c.id]));
+  const settings = (shipway.settings ?? {}) as Record<string, unknown>;
+  const state: ImportState = { ...((settings.import_state ?? {}) as ImportState) };
+  const credentials = readCourierCredentials(def, env);
+
+  const { data: app } = await db.from("app_settings").select("import_backfill_days").maybeSingle();
+  const target = istDate(now, -(app?.import_backfill_days ?? 90));
+  if (state.backfill_target && target < state.backfill_target) state.backfill_done = false; // period was extended
+  state.backfill_target = target;
+
+  const saveState = async () => {
+    if (opts.persistState === false) return;
+    await db.from("couriers").update({ settings: { ...settings, import_state: state } as unknown as Json }).eq("id", shipway.id);
+  };
+  const outOfTime = () => Date.now() - started > budget;
+
+  /** Read one window page by page; returns false when it stopped early (time). */
+  const readWindow = async (from: string, to: string, firstPage: number, onPage?: (page: number) => Promise<void>) => {
+    for (let page = firstPage; page < firstPage + MAX_PAGES_PER_WINDOW; page++) {
+      if (outOfTime()) return { complete: false, nextPage: page };
+      const result = await fetchShipwayOrdersPage(credentials, { dateFrom: from, dateTo: to, page }, { fetch: opts.fetch });
+      out.pages++;
+      out.seen += result.orders.length;
+      out.invalid += result.invalid;
+      for (const order of result.orders) {
+        const rec = shipwayOrderToImport(order);
+        const carrier = carrierCode(rec.carrierName);
+        const trackingCourier = (carrier && carriers.get(carrier)) || shipway.id;
+        try {
+          const r = await upsertImported(db, rec, { source: "shipway", courierId: trackingCourier, aggregatorCourierId: shipway.id, aggregatorRef: order.order_id, now });
+          if (!r) out.skipped++;
+          else if (r.created) {
+            out.imported++;
+            out.createdIds.push({ id: r.id, awb: r.awb });
+          } else out.updated++;
+        } catch (e) {
+          out.errors.push(e instanceof Error ? e.message : String(e));
+        }
+      }
+      await onPage?.(page + 1);
+      if (result.orders.length + result.invalid < SHIPWAY_ORDERS_PAGE_SIZE) return { complete: true, nextPage: page + 1 };
+    }
+    return { complete: true, nextPage: firstPage + MAX_PAGES_PER_WINDOW };
+  };
+
+  try {
+    // 1) Recent orders (new ones, newly assigned AWBs, status changes).
+    await readWindow(istDate(now, -RECENT_DAYS), istDate(now, 1), 1);
+    // 2) Backfill, a window at a time, resumable.
+    while (opts.backfill !== false && !state.backfill_done && !outOfTime()) {
+      const cursor = state.backfill_cursor ?? istDate(now, -RECENT_DAYS);
+      if (cursor <= target) {
+        state.backfill_done = true;
+        break;
+      }
+      const from = addDays(cursor, -WINDOW_DAYS) < target ? target : addDays(cursor, -WINDOW_DAYS);
+      const r = await readWindow(from, cursor, state.backfill_page ?? 1, async (next) => {
+        state.backfill_page = next;
+        await saveState();
+      });
+      if (!r.complete) break;
+      state.backfill_cursor = from;
+      state.backfill_page = 1;
+      if (from <= target) state.backfill_done = true;
+      await saveState();
+    }
+  } catch (e) {
+    out.errors.push(e instanceof Error ? e.message : String(e));
+  }
+  await saveState();
+  out.backfillDone = Boolean(state.backfill_done);
+  out.backfillCursor = state.backfill_cursor ?? null;
+  return out;
 }

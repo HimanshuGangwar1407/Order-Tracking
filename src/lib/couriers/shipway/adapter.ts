@@ -17,7 +17,8 @@ export const shipwayCourier = defineCourier({
   key: "shipway",
   displayName: "Shipway",
   envPrefix: "SHIPWAY",
-  env: { required: ["API_TOKEN", "BASE_URL"], optional: ["WEBHOOK_SECRET"] },
+  // Your Shipway login email + License Key (preferred), or a ready-made Basic token.
+  env: { required: ["BASE_URL"], oneOf: [["USERNAME", "PASSWORD"], ["API_TOKEN"]], optional: ["WEBHOOK_SECRET"] },
   // No rate limit is documented: stay conservative.
   polling: { concurrency: 2 },
   mapping: shipwayStatusMap,
@@ -32,9 +33,10 @@ export interface ShipwayAdapterOptions {
 const TEST_PINCODE = "110001";
 
 export function createShipwayAdapter(config: AdapterConfig, options: ShipwayAdapterOptions = {}): CarrierAdapter {
-  const { apiToken, baseUrl, webhookSecret } = config.credentials;
+  const { baseUrl, webhookSecret } = config.credentials;
+  const apiToken = shipwayToken(config.credentials);
   if (!apiToken || !baseUrl) {
-    throw new CourierNotConfigured("shipway", "Shipway is not configured: SHIPWAY_API_TOKEN and SHIPWAY_BASE_URL are required");
+    throw new CourierNotConfigured("shipway", "Shipway is not configured: set SHIPWAY_USERNAME + SHIPWAY_PASSWORD (or SHIPWAY_API_TOKEN) and SHIPWAY_BASE_URL");
   }
   const authHeader = { Authorization: `Basic ${apiToken}` };
 
@@ -72,6 +74,7 @@ export function createShipwayAdapter(config: AdapterConfig, options: ShipwayAdap
         events: shipwayTrackToEvents(item),
         edd: null,
         consignee: { name: detail?.consignee_name?.trim() || null, city: detail?.destination?.trim() || null },
+        pod: item.tracking_details.shipment_status === "DEL" && detail?.delivered_to?.trim() ? { receiverName: detail.delivered_to.trim() } : null,
         raw: items,
       };
     },
@@ -155,7 +158,7 @@ export function createShipwayAdapter(config: AdapterConfig, options: ShipwayAdap
             retryable: false,
           });
         }
-        return { awb: parsed.data.awbno, events: shipwayWebhookToEvents(parsed.data) };
+        return { awb: parsed.data.awbno, orderNo: parsed.data.order_id !== null && parsed.data.order_id !== undefined ? String(parsed.data.order_id) : null, events: shipwayWebhookToEvents(parsed.data) };
       });
     },
 
@@ -221,6 +224,21 @@ export function buildShipwayOrderPayload(input: CreateShipmentInput, defaults: R
   };
   for (const [k, v] of Object.entries(payload)) if (v === undefined) delete payload[k];
   return payload;
+}
+
+/**
+ * SHA-256 of the sample Basic token printed in Shipway's public API documentation. It belongs to
+ * a Shipway test account, never to a customer, so it is refused (only its hash is kept here).
+ */
+const PUBLIC_SAMPLE_TOKEN_SHA256 = "74d7a63ce4c46f7df41519821fef7d368aa9242e50e9a4602b38ca9e4ac9a10f";
+
+/** Basic token: base64("<email>:<License Key>") from USERNAME + PASSWORD, else API_TOKEN. */
+export function shipwayToken(c: { username?: string; password?: string; apiToken?: string }): string | null {
+  const token = c.username && c.password ? Buffer.from(`${c.username}:${c.password}`).toString("base64") : (c.apiToken ?? null);
+  if (token && createHash("sha256").update(token).digest("hex") === PUBLIC_SAMPLE_TOKEN_SHA256) {
+    throw new CourierNotConfigured("shipway", "Shipway is set to the public sample token from Shipway's API docs (a Shipway test account, not yours). Set SHIPWAY_USERNAME (your Shipway login email) and SHIPWAY_PASSWORD (License Key from Shipway → Profile → Manage profile).");
+  }
+  return token;
 }
 
 function describeShipwayError(body: unknown): string | null {

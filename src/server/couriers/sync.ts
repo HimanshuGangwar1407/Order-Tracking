@@ -1,7 +1,7 @@
 // Not marked server-only so scripts can reuse it; callers pass the (system) client.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
-import { syncShipwayOrders } from "@/server/imports/shipway-orders";
+import { importShipway } from "@/server/imports/shipway-orders";
 import { refreshMany } from "@/server/shipments/operations";
 
 type Db = SupabaseClient<Database>;
@@ -52,7 +52,7 @@ export async function syncCourierNow(db: Db, courierId: string): Promise<SyncNow
   if (!courier) throw new Error("Courier not found");
   if (courier.adapter_key === "shipway") {
     try {
-      const r = await syncShipwayOrders(db, { budgetMs: 15_000 });
+      const r = await importShipway(db, { budgetMs: 15_000 });
       out.imported = r.imported;
     } catch (e) {
       out.errors.push(`Order import: ${e instanceof Error ? e.message : String(e)}`);

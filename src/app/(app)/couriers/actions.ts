@@ -7,6 +7,7 @@ import { createConfiguredAdapter } from "@/lib/couriers/registry";
 import { audit } from "@/server/audit/audit";
 import { ForbiddenError, requirePermission } from "@/server/auth/session";
 import { recordSyncRun, syncCourierNow } from "@/server/couriers/sync";
+import { importCourier } from "@/server/imports/run";
 import { BOOKING_FIELDS } from "@/lib/couriers/booking-fields";
 import type { ActionResult } from "@/components/forms";
 import type { Json } from "@/lib/supabase/database.types";
@@ -37,6 +38,27 @@ export async function syncNowAction(courierId: string): Promise<ActionResult> {
     return { ok: r.errors.length === 0, message: `${parts.join(", ")}.${r.errors[0] ? ` First error: ${r.errors[0]}` : ""}` };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Sync failed." };
+  }
+}
+
+/** "Import now": run this courier's automatic import (listing / webhook discoveries) right away. */
+export async function importNowAction(courierId: string): Promise<ActionResult> {
+  const userId = await courierAdmin();
+  if (!userId) return { ok: false, message: "Only admins can run imports." };
+  if (!z.uuid().safeParse(courierId).success) return { ok: false, message: "Invalid courier." };
+  const db = supabaseAdmin();
+  try {
+    const r = await importCourier(db, courierId, { budgetMs: 45_000 });
+    await audit(db, { actorId: userId, action: "courier.import_now", entity: "couriers", entityId: courierId, meta: { imported: r.imported, updated: r.updated, tracked: r.tracked, errors: r.errors.length } });
+    revalidatePath("/couriers");
+    revalidatePath("/shipments");
+    const more = r.details.backfillDone === false ? " The 90-day backfill continues on the next run." : "";
+    return {
+      ok: r.errors.length === 0,
+      message: `${r.imported} new, ${r.updated} updated${r.tracked ? `, tracking fetched for ${r.tracked}` : ""}.${more}${r.errors[0] ? ` First error: ${r.errors[0]}` : ""}`,
+    };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "Import failed." };
   }
 }
 

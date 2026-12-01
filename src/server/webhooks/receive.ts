@@ -5,6 +5,8 @@ import type { Json } from "@/lib/supabase/database.types";
 import { createConfiguredAdapter, findCourierDefinition } from "@/lib/couriers/registry";
 import type { CarrierAdapter } from "@/lib/couriers/types";
 import { ingestTrackingResult } from "@/server/tracking/ingest";
+import { upsertImported } from "@/server/imports/record";
+import { processEkartWebhooks } from "@/server/imports/webhook-discovery";
 
 /**
  * Courier webhook intake: store → verify → apply.
@@ -85,6 +87,12 @@ export async function receiveWebhook(
   if (!adapter) return { status: 503, body: { error: "courier not configured" } };
   if (!verified) {
     if (!adapter.capabilities.webhooks) {
+      if (courier.adapter_key === "ekart" && courier.is_enabled) {
+        // Verified by lookup: each tracking id is re-read from Ekart's API (with our credentials)
+        // and only what Ekart confirms is imported or updated. See imports/webhook-discovery.ts.
+        const r = await processEkartWebhooks(db, { eventIds: [eventId], budgetMs: 15_000 });
+        return { status: 202, body: { ok: true, imported: r.imported, updated: r.updated, note: "verified through Ekart's API" } };
+      }
       // Verification for this courier isn't implemented yet (its docs don't say how). Accept and
       // store, never apply: rejecting would make the courier retry or disable the webhook, and the
       // stored requests show how they're signed. Polling keeps tracking current meanwhile.
@@ -103,14 +111,16 @@ export async function receiveWebhook(
   try {
     const updates = adapter.parseWebhook ? await adapter.parseWebhook(request) : [];
     for (const update of updates) {
-      const { data: shipment } = await db
-        .from("shipments")
-        .select("id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_city, ship_to_country, is_delayed, attempt_count")
-        .eq("courier_id", courier.id)
-        .eq("awb", update.awb)
-        .eq("is_demo", false)
-        .maybeSingle();
-      if (!shipment) continue; // not one of ours (or not imported yet)
+      const columns = "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_city, ship_to_country, is_delayed, attempt_count";
+      // Same AWB under any courier (e.g. a Shipway-booked Delhivery parcel) is the same shipment.
+      let { data: shipment } = await db.from("shipments").select(columns).ilike("awb", update.awb).eq("is_demo", false).limit(1).maybeSingle();
+      if (!shipment) {
+        // A verified webhook for a shipment we don't have yet: import it (new shipment discovery).
+        const created = await upsertImported(db, { awb: update.awb, orderNo: update.orderNo ?? update.awb, raw: { webhook: update } }, { source: courier.adapter_key as "delhivery" | "shipway", courierId: courier.id });
+        if (!created) continue;
+        ({ data: shipment } = await db.from("shipments").select(columns).eq("id", created.id).maybeSingle());
+        if (!shipment) continue;
+      }
       await ingestTrackingResult(db, shipment, courier.adapter_key, { events: update.events }, "WEBHOOK");
       applied++;
     }

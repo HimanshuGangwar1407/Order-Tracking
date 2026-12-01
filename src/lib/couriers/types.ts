@@ -107,6 +107,8 @@ export interface TrackingResult {
    * destination). Only used to fill blanks on shipments added from just a tracking ID.
    */
   consignee?: { name?: string | null; city?: string | null } | null;
+  /** Proof-of-delivery details the tracking reports (e.g. Shipway's delivered_to). */
+  pod?: { receiverName?: string | null } | null;
   raw: unknown;
 }
 
@@ -163,6 +165,8 @@ export interface WebhookRequest {
 
 export interface WebhookTrackingUpdate {
   awb: string;
+  /** The seller's order number when the webhook carries it (used when importing a new shipment). */
+  orderNo?: string | null;
   events: CourierTrackingEvent[];
 }
 
@@ -229,7 +233,12 @@ export interface CourierDefinition {
   /** Upper-case env prefix, e.g. "DELHIVERY" → DELHIVERY_API_TOKEN. */
   envPrefix: string;
   /** Env variables the courier cannot work without, and ones it uses when present. */
-  env: { required: readonly CourierEnvKey[]; optional?: readonly CourierEnvKey[] };
+  env: {
+    required: readonly CourierEnvKey[];
+    optional?: readonly CourierEnvKey[];
+    /** Alternative credential sets: at least one set must be complete (e.g. USERNAME + PASSWORD, or API_TOKEN). */
+    oneOf?: readonly (readonly CourierEnvKey[])[];
+  };
   /** True for the mock courier: data is simulated, never sent to a real courier. */
   simulated?: boolean;
   /**

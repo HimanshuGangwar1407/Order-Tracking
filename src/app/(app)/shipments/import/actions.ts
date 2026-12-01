@@ -95,7 +95,7 @@ export async function importShipmentsAction(form: FormData): Promise<ImportResul
       const canBook = couriers.find((c) => c.id === s.input!.courier_id)?.canBook;
       const mode = s.input.awb ? "track" : bookWithoutAwb && canBook ? "book" : "draft";
       try {
-        const outcome = await createShipment(db, system, { ...s.input, mode }, user.id);
+        const outcome = await createShipment(db, system, { ...s.input, mode }, user.id, "spreadsheet");
         created++;
         if (outcome.booked) booked++;
         if (outcome.warning && mode === "book") failed.push({ orderNo: s.orderNo, message: outcome.warning });

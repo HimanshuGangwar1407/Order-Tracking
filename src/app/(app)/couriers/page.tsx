@@ -13,13 +13,16 @@ import { TONE_CLASSES } from "@/lib/status";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requirePagePermission } from "@/server/auth/session";
 import { getAppSettings } from "@/server/settings";
-import { BookingSettingsForm, CopyField, EnableToggle, SyncNowButton } from "./courier-ui";
+import { BookingSettingsForm, CopyField, EnableToggle, ImportNowButton, SyncNowButton } from "./courier-ui";
+import { IMPORT_METHODS } from "@/server/imports/run";
+import { buttonClasses } from "@/components/ui";
 import { TestConnectionButton } from "./test-connection-button";
 
 export const metadata: Metadata = { title: "Couriers" };
 export const maxDuration = 60;
 
 const RANGES = { "30": 30, "90": 90, "365": 365 } as const;
+const SOURCE_LABEL: Record<string, string> = { shipway: "from Shipway", delhivery: "from Delhivery", ekart: "from Ekart", report: "from report uploads", awb_list: "from AWB lists", spreadsheet: "from spreadsheets", manual: "added by hand", demo: "demo" };
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "—");
 
 const WEBHOOK_NOTES: Record<string, string> = {
@@ -41,7 +44,7 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
   if (error) throw new Error(`Loading couriers failed: ${error.message}`);
   const range = periodFor(days);
   const [{ data: runs }, { data: perf }, { data: perfState }, counts] = await Promise.all([
-    supabase.from("sync_runs").select("courier_id, kind, started_at, ok, processed, failed, error").order("started_at", { ascending: false }).limit(200),
+    supabase.from("sync_runs").select("courier_id, kind, started_at, ok, processed, failed, error, imported, updated, details").order("started_at", { ascending: false }).limit(300),
     supabase.rpc("courier_performance", { from_ts: range.from, to_ts: range.to, by_state: false }),
     supabase.rpc("courier_performance", { from_ts: range.from, to_ts: range.to, by_state: true }),
     Promise.all(
@@ -55,6 +58,17 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
     ),
   ]);
   const countBy = new Map(counts);
+  // Shipments per courier by where they came from (import source).
+  const { data: sources } = await supabase.from("shipments").select("courier_id, aggregator_courier_id, source").eq("is_demo", false).limit(50000);
+  const sourceCounts = new Map<string, Record<string, number>>();
+  for (const s of sources ?? []) {
+    for (const id of [s.courier_id, s.aggregator_courier_id]) {
+      if (!id) continue;
+      const m = sourceCounts.get(id) ?? {};
+      m[s.source] = (m[s.source] ?? 0) + 1;
+      sourceCounts.set(id, m);
+    }
+  }
   const base = appUrl();
 
   const rows = (couriers ?? []).map((c) => {
@@ -83,7 +97,10 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
       fields,
       extra: Object.keys(extra).length ? JSON.stringify(extra) : "",
       missing: missingBookingFields(c.adapter_key, defaults),
-      runs: (runs ?? []).filter((r) => r.courier_id === c.id).slice(0, 6),
+      runs: (runs ?? []).filter((r) => r.courier_id === c.id && r.kind !== "IMPORT").slice(0, 6),
+      imports: (runs ?? []).filter((r) => r.courier_id === c.id && r.kind === "IMPORT").slice(0, 8),
+      method: IMPORT_METHODS[c.adapter_key] ?? null,
+      bySource: sourceCounts.get(c.id) ?? {},
       count: countBy.get(c.id) ?? { all: 0, active: 0 },
     };
   });
@@ -131,6 +148,52 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
                   </div>
                 </div>
               </div>
+              {c.method ? (
+                <div className="space-y-3 border-t border-slate-100 bg-slate-50/60 p-4 text-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 max-w-3xl">
+                      <p className="font-medium text-slate-900">
+                        Import: <span className="font-normal">{c.method.method}</span>
+                      </p>
+                      <p className="text-slate-600">{c.method.summary}</p>
+                      <p className="mt-1 text-xs text-slate-500">{c.method.detail}</p>
+                      {Object.keys(c.bySource).length ? (
+                        <p className="mt-1 text-xs text-slate-500">
+                          In the app: {Object.entries(c.bySource).map(([k, n]) => `${n} ${SOURCE_LABEL[k] ?? k}`).join(" · ")}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      {c.adapter_key === "shipway" || c.adapter_key === "ekart" ? <ImportNowButton courierId={c.id} disabled={!c.def || !c.env?.configured || !c.is_enabled} /> : null}
+                      <Link href={`/couriers/${c.id}/report`} className={clsx(buttonClasses.secondary, "w-fit px-2.5 py-1.5 text-xs")}>
+                        Upload {c.name} report
+                      </Link>
+                      <Link href="/shipments/new?tab=awb" className="text-xs text-brand hover:underline">
+                        Paste a list of AWBs
+                      </Link>
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-slate-700">
+                      Import log{c.imports[0] ? ` · last import ${formatDateTime(c.imports[0].started_at, timezone)}: ${c.imports[0].imported} new, ${c.imports[0].updated} updated` : ": no imports yet"}
+                    </p>
+                    {c.imports.length ? (
+                      <ul className="mt-1 space-y-0.5 text-xs">
+                        {c.imports.map((r, i) => (
+                          <li key={i} className="flex gap-2">
+                            <span className={clsx("mt-1 size-1.5 shrink-0 rounded-full", r.ok ? "bg-green-500" : "bg-red-500")} aria-hidden />
+                            <span className="text-slate-600">
+                              {formatDateTime(r.started_at, timezone)} · {r.imported} new · {r.updated} updated
+                              {(r.details as { via?: string } | null)?.via ? ` · ${(r.details as { via?: string }).via}` : ""}
+                              {r.error ? <span className="block text-red-600 [overflow-wrap:anywhere]">{r.error}</span> : null}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
               <div className="grid gap-4 border-t border-slate-100 p-4 lg:grid-cols-2">
                 <div className="min-w-0 space-y-2 text-sm">
                   <p className="font-medium text-slate-900">Webhook URL</p>
