@@ -19,6 +19,6 @@ export default async function globalSetup() {
     await db.from("profiles").update({ role, is_active: true }).eq("id", data.user.id);
     return { id: data.user.id, email };
   };
-  const info: RunInfo = { run, password, admin: await make("admin"), management: await make("management") };
+  const info: RunInfo = { run, password, startedAt: new Date().toISOString(), admin: await make("admin"), management: await make("management") };
   writeFileSync(RUN_FILE, JSON.stringify(info));
 }

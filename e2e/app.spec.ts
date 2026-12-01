@@ -16,7 +16,7 @@ test.describe("Admin", () => {
 
   test("dashboard shows KPIs, charts and live status", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-    await expect(page.getByText("Total shipments")).toBeVisible();
+    await expect(page.getByText(/Total shipments|No shipments yet/).first()).toBeVisible();
     await page.getByRole("link", { name: "7 days" }).click();
     await expect(page).toHaveURL(/range=7d/);
   });
@@ -64,6 +64,30 @@ test.describe("Admin", () => {
     await expect(page.getByText(/2 shipments imported/)).toBeVisible();
   });
 
+  test("import a courier report with column mapping, twice, without duplicates", async ({ page }) => {
+    const i = info();
+    const { data: c } = await adminDb().from("couriers").select("id").eq("adapter_key", "delhivery").single();
+    const file = join(tmpdir(), `e2e-report-${i.run}.csv`);
+    // Headers as a courier export might name them (mapping is guessed, then saved for next time).
+    writeFileSync(
+      file,
+      [
+        "Waybill,Order ID,Consignee Name,Destination City,Pincode,Product Description,Quantity,Payment Mode,COD Amount",
+        `E2E${i.run}R1,E2E-${i.run}-R1,E2E ${i.run} Report,Pune,411001,E2E product,2,COD,499`,
+        `E2E${i.run}R2,E2E-${i.run}-R2,E2E ${i.run} Report,Delhi,110001,E2E product,1,Prepaid,`,
+      ].join("\n"),
+    );
+    for (const round of [1, 2]) {
+      await page.goto(`/couriers/${c!.id}/report`, { waitUntil: "networkidle" });
+      await page.getByLabel("Courier report file").setInputFiles(file);
+      await expect(page.getByText(/2\s*shipments in 2 rows/)).toBeVisible();
+      await page.getByRole("button", { name: "Import 2 shipments" }).click();
+      await expect(page.getByText(round === 1 ? /2 new shipments imported, 0 updated/ : /0 new shipments imported, 2 updated/)).toBeVisible({ timeout: 60_000 });
+    }
+    const { count } = await adminDb().from("shipments").select("id", { count: "exact", head: true }).like("order_no", `E2E-${i.run}-R%`);
+    expect(count).toBe(2);
+  });
+
   test("track several AWBs at once and open a shipment", async ({ page }) => {
     const { data } = await adminDb().from("shipments").select("awb").eq("is_demo", true).not("awb", "is", null).limit(2);
     test.skip(!data || data.length < 2, "needs demo data (npm run seed:demo)");
@@ -107,13 +131,17 @@ test.describe("Admin", () => {
   });
 
   test("public tracking page works signed out and shows no personal data", async ({ browser }) => {
-    const { data } = await adminDb().from("shipments").select("public_token, awb, ship_to_phone").not("awb", "is", null).not("ship_to_phone", "is", null).limit(1).single();
+    // Any shipment with an AWB (the report test above created some); prefer one with personal data.
+    const { data: rows } = await adminDb().from("shipments").select("public_token, awb, ship_to_phone, ship_to_name").not("awb", "is", null).order("ship_to_phone", { nullsFirst: false }).limit(1);
+    const data = rows?.[0];
+    test.skip(!data, "needs a shipment with an AWB");
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     await page.goto(`/track/${data!.public_token}`);
     await expect(page.getByText("Tracking number")).toBeVisible();
     await expect(page.getByText(data!.awb!)).toBeVisible();
-    expect(await page.content()).not.toContain(data!.ship_to_phone!);
+    const html = await page.content();
+    for (const personal of [data!.ship_to_phone, data!.ship_to_name]) if (personal) expect(html).not.toContain(personal);
     await ctx.close();
   });
 

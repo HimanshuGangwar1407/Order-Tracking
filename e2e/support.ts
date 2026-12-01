@@ -7,6 +7,7 @@ export const RUN_FILE = "e2e/.run.json";
 export interface RunInfo {
   run: string;
   password: string;
+  startedAt: string;
   admin: { id: string; email: string };
   management: { id: string; email: string };
 }

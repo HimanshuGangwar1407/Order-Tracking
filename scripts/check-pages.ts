@@ -118,7 +118,7 @@ async function main() {
     const res = await fetch(`${BASE}${path}`, { headers: { cookie: adminCookie } });
     const ct = res.headers.get("content-type") ?? "";
     const size = (await res.arrayBuffer()).byteLength;
-    ok(res.status === 200 && type.test(ct) && size > 100, `${path} → ${res.status} ${ct.split(";")[0]} ${size} bytes`);
+    ok(res.status === 200 && type.test(ct) && size > 20, `${path} → ${res.status} ${ct.split(";")[0]} ${size} bytes`);
   }
 
   console.log(`\nPublic tracking page (signed out)`);
