@@ -1,11 +1,11 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { courierFetch, readJson } from "../http";
-import type { AdapterConfig, CarrierAdapter, CreateShipmentInput, CreateShipmentResult, CourierTrackingEvent, TrackingRequest, TrackingResult, WebhookRequest, WebhookTrackingUpdate } from "../types";
+import type { AdapterConfig, CarrierAdapter, CreateShipmentInput, CreateShipmentResult, CourierTrackingEvent, PickupAddressInput, PickupRequest, PickupResult, RateQuote, RateRequest, ServiceabilityResult, TrackingRequest, TrackingResult, WebhookRequest, WebhookTrackingUpdate } from "../types";
 import { CourierError, CourierNotConfigured, defineCourier, NotImplementedByAdapter } from "../types";
 import { parseIndiaTime } from "../time";
 import { delhiveryStatusMap } from "./status-map";
-import { cancelResponseSchema, createResponseSchema, errorBodySchema, pincodeResponseSchema, shipmentSchema, type DelhiveryShipment } from "./types";
+import { cancelResponseSchema, chargesResponseSchema, createResponseSchema, errorBodySchema, pickupResponseSchema, pincodeDetailSchema, pincodeResponseSchema, shipmentSchema, warehouseResponseSchema, type DelhiveryCharges, type DelhiveryShipment } from "./types";
 
 /**
  * Delhivery (Express API). Sources: docs/couriers/delhivery/README.md.
@@ -48,8 +48,56 @@ export function createDelhiveryAdapter(config: AdapterConfig, options: Delhivery
       // the app's own label (with the AWB barcode) is used.
       label: false,
       pod: false,
-      rates: false,
+      rates: true,
       webhooks: true,
+      serviceability: true,
+      pickup: true,
+      // Order creation is the manifestation ("Package Order Creation/Manifestation API"): no
+      // separate manifest step.
+      manifest: false,
+      warehouses: true,
+    },
+
+    /**
+     * GET /api/kinko/v1/invoice/charges/.json (docs "Invoice - Shipping Charge API"): md=S
+     * (surface), cgm = chargeable weight in grams, o_pin, d_pin, ss=Delivered. Delhivery calls it
+     * an approximation; the documented parameters have no payment type, so COD charges aren't in
+     * it, and no delivery time. Only Surface is quoted: the order-creation docs have no field to
+     * book Express. Verified live (read-only) 2026-12-01.
+     */
+    async getRates(input: RateRequest): Promise<RateQuote[]> {
+      const grams = Math.max(1, Math.round(chargeableKg(input.parcel) * 1000));
+      const q = new URLSearchParams({ md: "S", cgm: String(grams), o_pin: input.originPostalCode, d_pin: input.destination.postalCode, ss: "Delivered" });
+      const response = await courierFetch({ courier: "delhivery", url: `${baseUrl}/api/kinko/v1/invoice/charges/.json?${q}`, headers: authHeader, fetch: options.fetch });
+      const body = await readJson(response, chargesResponseSchema, "delhivery", describeDelhiveryError);
+      return body.map((c) => delhiveryChargesToQuote(c, input.paymentType));
+    },
+
+    /** GET /c/api/pin-codes/json/?filter_codes=<pin> (docs "Pin-code Serviceability API"). */
+    async checkServiceability(postalCode: string, paymentType?: "PREPAID" | "COD"): Promise<ServiceabilityResult> {
+      const response = await courierFetch({ courier: "delhivery", url: `${baseUrl}/c/api/pin-codes/json/?${new URLSearchParams({ filter_codes: postalCode })}`, headers: authHeader, fetch: options.fetch });
+      const body = await readJson(response, pincodeResponseSchema, "delhivery", describeDelhiveryError);
+      return delhiveryServiceability(body.delivery_codes, paymentType);
+    },
+
+    /**
+     * POST /api/backend/clientwarehouse/create/ (docs "Client Warehouse Creation API"). Delhivery
+     * refers to a warehouse by its name, so the name is the reference used when booking.
+     */
+    async registerPickupAddress(a: PickupAddressInput) {
+      const response = await courierFetch({ courier: "delhivery", method: "POST", url: `${baseUrl}/api/backend/clientwarehouse/create/`, headers: authHeader, body: buildDelhiveryWarehouse(a), retries: 0, fetch: options.fetch });
+      const body = await readJson(response, warehouseResponseSchema, "delhivery", describeDelhiveryError);
+      if (body.success === false || body.error) throw new CourierError(`Delhivery: ${String(body.error ?? "warehouse not created")}`, "delhivery", { retryable: false });
+      return { ref: a.name, message: typeof body.data?.message === "string" ? body.data.message : "Warehouse created" };
+    },
+
+    /** POST /fm/request/new/ (docs "Pickup Request Creation API"); 201 returns pickup_id. */
+    async schedulePickup(req: PickupRequest): Promise<PickupResult> {
+      const payload = { pickup_time: req.time.length === 5 ? `${req.time}:00` : req.time, pickup_date: req.date, pickup_location: req.locationRef, expected_package_count: req.packageCount };
+      const response = await courierFetch({ courier: "delhivery", method: "POST", url: `${baseUrl}/fm/request/new/`, headers: authHeader, body: payload, retries: 0, fetch: options.fetch });
+      const body = await readJson(response, pickupResponseSchema, "delhivery", describeDelhiveryError);
+      if (!body.pickup_id) throw new CourierError(`Delhivery pickup: ${body.error ?? body.pickup_location ?? "not created"}`, "delhivery", { retryable: false });
+      return { ref: String(body.pickup_id), message: `Pickup ${body.pickup_id} on ${body.pickup_date ?? req.date} at ${body.pickup_time ?? req.time}${body.incoming_center_name ? ` (${body.incoming_center_name})` : ""}` };
     },
 
     /**
@@ -163,7 +211,11 @@ export function createDelhiveryAdapter(config: AdapterConfig, options: Delhivery
 
 /** Shared create-shipment input → Delhivery's documented shipment keys (defaults merged in). */
 export function buildDelhiveryCreatePayload(input: CreateShipmentInput, defaults: Record<string, unknown>) {
-  const { pickup_location, ...shipmentDefaults } = defaults;
+  // The pickup address (courierOptions.pickup_location) or the courier's booking settings.
+  const { pickup_location: optionLocation, ...options } = input.courierOptions ?? {};
+  input = { ...input, courierOptions: options };
+  const { pickup_location: defaultLocation, ...shipmentDefaults } = defaults;
+  const pickup_location = optionLocation ?? defaultLocation;
   if (!pickup_location || typeof pickup_location !== "string") {
     throw new CourierError(
       'Delhivery create order: set "pickup_location" (your warehouse name exactly as registered with Delhivery) in the Delhivery booking settings on the Couriers page',
@@ -242,3 +294,68 @@ export function shipmentToEvent(shipment: DelhiveryShipment): CourierTrackingEve
 
 /** Delhivery timestamps carry no timezone (docs sample "2019-01-09T17:10:42.767"): read as IST. */
 export { parseIndiaTime };
+
+/** Delhivery bills the higher of dead and volumetric weight (divisor 5000, seen in the live charge response). */
+function chargeableKg(p: { weightKg: number; lengthCm?: number | null; widthCm?: number | null; heightCm?: number | null }): number {
+  const vol = p.lengthCm && p.widthCm && p.heightCm ? (p.lengthCm * p.widthCm * p.heightCm) / 5000 : 0;
+  return Math.max(p.weightKg, vol);
+}
+
+/** One charge row → quote (pure: unit-tested with the live response shape). */
+export function delhiveryChargesToQuote(c: DelhiveryCharges, paymentType: "PREPAID" | "COD"): RateQuote {
+  const tax = Object.values(c.tax_data ?? {}).reduce((n: number, v) => n + (Number(v) || 0), 0);
+  const freight = c.charge_DL ?? 0;
+  const cod = c.charge_COD ?? 0;
+  const fuel = (c.charge_FS ?? 0) + (c.charge_FSC ?? 0);
+  const total = c.total_amount;
+  const other = Math.round((total - tax - freight - cod - fuel) * 100) / 100;
+  return {
+    service: "Delhivery Surface",
+    amount: total,
+    currency: "INR",
+    breakdown: { freight, ...(cod ? { cod } : {}), ...(fuel ? { fuel } : {}), tax: Math.round(tax * 100) / 100, ...(other > 0 ? { other } : {}) },
+    includesTax: true,
+    chargedWeightKg: c.charged_weight ? c.charged_weight / 1000 : null,
+    zone: c.zone ?? null,
+    bookingOptions: {},
+    notes: ["Approximate (Delhivery's own wording)", ...(paymentType === "COD" ? ["COD charge not included: Delhivery's rate API has no COD input"] : [])],
+  };
+}
+
+/** pin-codes response → serviceability (pure). Empty list = not serviceable. */
+export function delhiveryServiceability(codes: unknown[], paymentType?: "PREPAID" | "COD"): ServiceabilityResult {
+  const parsed = codes.map((c) => pincodeDetailSchema.safeParse((c as { postal_code?: unknown })?.postal_code)).find((r) => r.success)?.data;
+  if (!parsed) return { serviceable: false, message: "PIN not serviced by Delhivery" };
+  const prepaid = parsed.pre_paid === "Y";
+  const cod = parsed.cod === "Y";
+  const ok = paymentType === "COD" ? cod : prepaid || cod;
+  return {
+    serviceable: ok,
+    cod,
+    pickup: parsed.pickup === "Y",
+    city: parsed.district ?? null,
+    state: parsed.state_code ?? null,
+    message: ok ? (parsed.is_oda === "Y" ? "Serviceable (out of delivery area: may take longer)" : "Serviceable") : paymentType === "COD" && prepaid ? "Prepaid only: no COD at this PIN" : parsed.remarks || "Not serviceable",
+  };
+}
+
+/** Our pickup address → Delhivery warehouse body (the documented, required fields only). */
+export function buildDelhiveryWarehouse(a: PickupAddressInput): Record<string, unknown> {
+  const address = [a.address1, a.address2].filter(Boolean).join(", ");
+  const country = a.country === "IN" ? "India" : a.country;
+  return {
+    name: a.name,
+    registered_name: a.name,
+    phone: a.phone.replace(/\D/g, "").slice(-10),
+    email: a.email ?? "",
+    address,
+    city: a.city,
+    pin: a.postalCode,
+    country,
+    return_address: address,
+    return_pin: a.postalCode,
+    return_city: a.city,
+    return_state: a.state,
+    return_country: country,
+  };
+}

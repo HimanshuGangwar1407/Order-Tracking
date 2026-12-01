@@ -63,3 +63,50 @@ export const cancelResponseSchema = z.looseObject({
 
 /** Pincode serviceability (`/c/api/pin-codes/json/`), used by Test connection. */
 export const pincodeResponseSchema = z.looseObject({ delivery_codes: z.array(z.unknown()) });
+
+const n = z.union([z.number(), z.string()]).transform((v) => Number(v));
+
+/** GET /api/kinko/v1/invoice/charges/.json: an array (docs sample and live). */
+export const chargesResponseSchema = z.array(
+  z.looseObject({
+    total_amount: n,
+    gross_amount: n.nullish(),
+    charge_DL: n.nullish(),
+    charge_COD: n.nullish(),
+    charge_FS: n.nullish(),
+    charge_FSC: n.nullish(),
+    charged_weight: n.nullish(),
+    zone: z.string().nullish(),
+    tax_data: z.record(z.string(), z.union([z.number(), z.string(), z.null()])).nullish(),
+  }),
+);
+export type DelhiveryCharges = z.infer<typeof chargesResponseSchema>[number];
+
+/** delivery_codes[].postal_code (docs sample and live). */
+export const pincodeDetailSchema = z.looseObject({
+  pin: z.union([z.number(), z.string()]).nullish(),
+  pre_paid: z.string().nullish(),
+  cod: z.string().nullish(),
+  pickup: z.string().nullish(),
+  district: z.string().nullish(),
+  state_code: z.string().nullish(),
+  is_oda: z.string().nullish(),
+  remarks: z.string().nullish(),
+});
+
+/** POST /fm/request/new/: 201 sample has pickup_id; errors {"error": ...} or {"pickup_location": ...}. */
+export const pickupResponseSchema = z.looseObject({
+  pickup_id: z.union([z.number(), z.string()]).nullish(),
+  pickup_date: z.string().nullish(),
+  pickup_time: z.string().nullish(),
+  incoming_center_name: z.string().nullish(),
+  error: z.string().nullish(),
+  pickup_location: z.string().nullish(),
+});
+
+/** POST /api/backend/clientwarehouse/create/: {data: {..., message}} or {success: false, error}. */
+export const warehouseResponseSchema = z.looseObject({
+  data: z.looseObject({ message: z.unknown().optional(), name: z.string().nullish() }).nullish(),
+  success: z.boolean().nullish(),
+  error: z.unknown().optional(),
+});

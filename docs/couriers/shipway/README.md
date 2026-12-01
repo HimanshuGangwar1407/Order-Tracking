@@ -115,3 +115,13 @@ Shipments booked in Shipway are imported automatically, so nobody types them in:
   only happens for some carriers; for others it's cancelled on Shipway's side only.
 - Not used: NDR actions, returns, rates (documented).
 - **Rate limit:** none documented; polling uses concurrency 2.
+
+## Send a Parcel (rates, warehouses, pickup, manifest) — added 2026-12-01
+| Use | Endpoint (Postman collection) | Notes |
+|---|---|---|
+| Rates | `GET /api/getshipwaycarrierrates?fromPincode&toPincode&paymentType=prepaid\|cod&weight&length&breadth&height&cummulativePrice` | *Verified live (read-only)*: `rate_card[] {carrier_id, courier_name, delivery_charge, rto_charge, cod_charges (COD only), charged_weight, zone}`. No delivery time, GST not stated. One quote per carrier on the account; `carrier_id` is passed to booking. |
+| PIN check | `GET /api/pincodeserviceable?pincode&payment_type=P\|C` | list of carriers, or the sentence "No Carrier found…" |
+| Warehouses | `GET /api/getwarehouses` (link existing), `POST /api/warehouse/` (create) | booking uses the warehouse id |
+| Pickup | `POST /api/createpickup/` | the docs table says pickup_date yyyy-dd-mm but the example is yyyy-mm-dd: the example is followed. Only error samples are documented. |
+| Manifest | `POST /api/Createmanifest/ {"order_ids": [...]}` | returns `"manifest ids"` |
+No wallet / balance endpoint and no sandbox are documented: in test mode bookings, pickups and manifests are simulated.

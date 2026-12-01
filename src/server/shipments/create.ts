@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { createConfiguredAdapter, findCourierDefinition } from "@/lib/couriers/registry";
-import type { CreateShipmentInput } from "@/lib/couriers/types";
+import type { CarrierAdapter, CreateShipmentInput } from "@/lib/couriers/types";
 import { refreshShipmentTracking } from "@/server/tracking/ingest";
 
 type Db = SupabaseClient<Database>;
@@ -189,7 +189,17 @@ export async function createShipment(userDb: Db, system: Db, input: ShipmentInpu
 }
 
 /** Book an existing (AWB-less) shipment with its courier's API and store the label. */
-export async function bookShipment(system: Db, shipmentId: string, input?: ShipmentInput): Promise<Pick<CreateOutcome, "awb" | "booked" | "labelStored" | "warning">> {
+/**
+ * Book a saved shipment through its courier's API and store the AWB and label. `opts.adapter`
+ * overrides the configured adapter (e.g. Delhivery staging in test mode); `opts.courierOptions`
+ * are merged over `input.courier_options` (e.g. the pickup address's warehouse ids).
+ */
+export async function bookShipment(
+  system: Db,
+  shipmentId: string,
+  input?: ShipmentInput,
+  opts: { adapter?: CarrierAdapter; courierOptions?: Record<string, unknown> } = {},
+): Promise<Pick<CreateOutcome, "awb" | "booked" | "labelStored" | "warning">> {
   const { data: s } = await system
     .from("shipments")
     .select("*, items:shipment_items(sku, name, qty), courier:couriers(code, name, adapter_key, settings, is_enabled)")
@@ -199,7 +209,7 @@ export async function bookShipment(system: Db, shipmentId: string, input?: Shipm
   if (s.awb) return { awb: s.awb, booked: false, labelStored: false, warning: "This shipment already has an AWB." };
   if (!s.courier || !findCourierDefinition(s.courier.adapter_key)) return { awb: null, booked: false, labelStored: false, warning: "Choose a courier first." };
   try {
-    const adapter = createConfiguredAdapter(s.courier.adapter_key, (s.courier.settings ?? {}) as Record<string, unknown>);
+    const adapter = opts.adapter ?? createConfiguredAdapter(s.courier.adapter_key, (s.courier.settings ?? {}) as Record<string, unknown>);
     if (!adapter.capabilities.createShipment) {
       return { awb: null, booked: false, labelStored: false, warning: `${s.courier.name} bookings can't be made through its API yet: book it in the ${s.courier.name} panel and add the AWB to this shipment.` };
     }
@@ -223,7 +233,7 @@ export async function bookShipment(system: Db, shipmentId: string, input?: Shipm
       paymentType: s.payment_type,
       codAmount: s.cod_amount,
       items: (s.items ?? []).map((i) => ({ sku: i.sku, name: i.name, qty: i.qty })),
-      courierOptions: input?.courier_options,
+      courierOptions: { ...(input?.courier_options ?? {}), ...(opts.courierOptions ?? {}) },
     };
     const result = await adapter.createShipment(request);
     const now = new Date().toISOString();

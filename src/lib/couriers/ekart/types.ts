@@ -173,3 +173,39 @@ export const trackUpdatedWebhookSchema = z.looseObject({
   orderNumber: z.string().nullish(),
   edd: z.number().nullish(),
 });
+
+/** GET /api/v2/serviceability/{pincode} with details (live: cod, max_cod_amount, forward_*, city, state). */
+export const serviceabilityDetailSchema = z.looseObject({
+  status: z.boolean(),
+  pincode: z.union([z.number(), z.string()]).nullish(),
+  remark: z.string().nullish(),
+  details: z
+    .looseObject({
+      cod: z.boolean().nullish(),
+      max_cod_amount: z.number().nullish(),
+      forward_pickup: z.boolean().nullish(),
+      forward_drop: z.boolean().nullish(),
+      city: z.string().nullish(),
+      state: z.string().nullish(),
+    })
+    .nullish(),
+});
+
+const money = z.union([z.string(), z.number()]).nullish();
+/** POST /data/v3/serviceability: array of serviceability_v3_response. */
+export const rateV3ResponseSchema = z.array(
+  z.looseObject({
+    tat: z.looseObject({ min: z.number().nullish(), max: z.number().nullish() }).nullish(),
+    courierGroup: z.string().nullish(),
+    forwardDeliveredCharges: z
+      .looseObject({ forwardFreight: money, forwardFuelSurcharge: money, codCharges: money, deliveredTotalTax: money, totalForwardDeliveredEstimate: money })
+      .nullish(),
+  }),
+);
+
+/** POST /api/v2/address: AcknowledgementAddress. */
+export const addressAckSchema = z.looseObject({ status: z.boolean(), alias: z.string().nullish(), remark: z.string().nullish() });
+
+/** POST /data/v2/generate/manifest: manifest_response. */
+export const manifestResponseSchema = z.looseObject({ ctime: z.number().nullish(), manifestNumber: z.union([z.number(), z.string()]), manifestDownloadUrl: z.string() });
+export type EkartRateRow = z.infer<typeof rateV3ResponseSchema>[number];

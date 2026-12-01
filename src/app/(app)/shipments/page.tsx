@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Download, Plus, Upload } from "lucide-react";
+import { Download, Plus, Upload, Send } from "lucide-react";
 import { EmptyState, PageHeader, buttonClasses, inputClasses } from "@/components/ui";
 import { ShipmentsTable, type TableRow } from "@/components/shipments/shipments-table";
 import { NORMALIZED_STATUSES } from "@/lib/couriers/types";
@@ -43,8 +43,11 @@ export default async function ShipmentsPage({ searchParams }: PageProps<"/shipme
               <Link href="/shipments/import" className={buttonClasses.secondary}>
                 <Upload className="size-4" aria-hidden /> Import
               </Link>
-              <Link href="/shipments/new" className={buttonClasses.primary}>
+              <Link href="/shipments/new" className={buttonClasses.secondary}>
                 <Plus className="size-4" aria-hidden /> New shipment
+              </Link>
+              <Link href="/send" className={buttonClasses.primary}>
+                <Send className="size-4" aria-hidden /> Send a parcel
               </Link>
             </>
           ) : null

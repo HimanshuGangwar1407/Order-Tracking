@@ -112,3 +112,57 @@ export const pincodeResponseSchema = z.looseObject({
   error: z.string().nullish(),
   message: z.unknown(),
 });
+
+const num = z.union([z.number(), z.string()]).transform((v) => Number(v));
+
+/** GET /api/getshipwaycarrierrates (docs "Carrier Rates"; cod_charges seen live for COD). */
+export const rateResponseSchema = z.looseObject({
+  success: z.union([z.string(), z.number(), z.boolean()]).nullish(),
+  message: z.unknown().optional(),
+  rate_card: z
+    .array(
+      z.looseObject({
+        carrier_id: z.union([z.number(), z.string()]).transform(String),
+        courier_name: z.string(),
+        delivery_charge: num,
+        rto_charge: num.nullish(),
+        cod_charges: num.nullish(),
+        charged_weight: num.nullish(),
+        zone: z.union([z.number(), z.string()]).nullish(),
+      }),
+    )
+    .nullish(),
+});
+
+/** POST /api/warehouse/ (docs "Create Warehouse"). */
+export const warehouseCreateResponseSchema = z.looseObject({
+  success: z.union([z.boolean(), z.number(), z.string()]).nullish(),
+  error: z.unknown().optional(),
+  message: z.string().nullish(),
+  warehouse_response: z.union([z.looseObject({ warehouse_id: z.union([z.number(), z.string()]).transform(String) }), z.array(z.unknown())]).nullish(),
+});
+
+/** GET /api/getwarehouses (docs "Warehouse"): message is an object keyed by warehouse id. */
+export const warehousesResponseSchema = z.looseObject({
+  message: z.union([
+    z.record(z.string(), z.looseObject({ warehouse_id: z.union([z.number(), z.string()]).transform(String), title: z.string().nullish(), pincode: z.union([z.number(), z.string()]).transform(String).nullish(), default: z.union([z.string(), z.number()]).nullish() })),
+    z.string(),
+    z.array(z.unknown()),
+  ]),
+});
+
+/** POST /api/createpickup/ (docs "Pickup Create"): only error samples are documented. */
+export const pickupResponseSchema = z.looseObject({
+  success: z.unknown().optional(),
+  error: z.unknown().optional(),
+  message: z.unknown().optional(),
+});
+
+/** POST /api/Createmanifest/ (docs "Create Order Manifest"). */
+export const manifestResponseSchema = z.looseObject({
+  status: z.unknown().optional(),
+  success: z.unknown().optional(),
+  error: z.unknown().optional(),
+  message: z.string().nullish(),
+  "manifest ids": z.union([z.string(), z.number()]).nullish(),
+});

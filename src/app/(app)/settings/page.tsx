@@ -4,7 +4,8 @@ import { BrandMark } from "@/components/brand";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requirePagePermission } from "@/server/auth/session";
 import { getAppSettings } from "@/server/settings";
-import { CompanyForm, DemoDataCard, LogoForm, SlaRules, TrackingForm } from "./settings-forms";
+import Link from "next/link";
+import { BookingForm, CompanyForm, DemoDataCard, LogoForm, SlaRules, TrackingForm } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -41,6 +42,16 @@ export default async function SettingsPage() {
 
           <Card title="Tracking">
             <TrackingForm settings={settings} timezones={timezones} />
+          </Card>
+
+          <Card title="Booking (Send a Parcel)">
+            <BookingForm testMode={settings.testMode} />
+            <p className="mt-4 border-t border-slate-100 pt-3 text-sm">
+              <Link href="/settings/pickup-addresses" className="text-brand underline">
+                Pickup addresses
+              </Link>{" "}
+              <span className="text-slate-600">: where couriers collect parcels, and how each address is registered with each courier.</span>
+            </p>
           </Card>
         </div>
       </div>

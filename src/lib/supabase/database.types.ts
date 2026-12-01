@@ -31,6 +31,7 @@ export type Database = {
           no_scan_hours: number
           polling_interval_minutes: number
           support_email: string | null
+          test_mode: boolean
           timezone: string
           updated_at: string
         }
@@ -51,6 +52,7 @@ export type Database = {
           no_scan_hours?: number
           polling_interval_minutes?: number
           support_email?: string | null
+          test_mode?: boolean
           timezone?: string
           updated_at?: string
         }
@@ -70,6 +72,7 @@ export type Database = {
           no_scan_hours?: number
           polling_interval_minutes?: number
           support_email?: string | null
+          test_mode?: boolean
           timezone?: string
           updated_at?: string
         }
@@ -535,6 +538,67 @@ export type Database = {
         }
         Relationships: []
       }
+      pickup_addresses: {
+        Row: {
+          address1: string
+          address2: string | null
+          city: string
+          contact_name: string
+          country: string
+          created_at: string
+          email: string | null
+          gstin: string | null
+          id: string
+          is_active: boolean
+          is_default: boolean
+          name: string
+          phone: string
+          postal_code: string
+          registrations: NonNullable<Json>
+          state: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          address1: string
+          address2?: string | null
+          city: string
+          contact_name: string
+          country?: string
+          created_at?: string
+          email?: string | null
+          gstin?: string | null
+          id?: string
+          is_active?: boolean
+          is_default?: boolean
+          name: string
+          phone: string
+          postal_code: string
+          registrations?: NonNullable<Json>
+          state: string
+          updated_at?: string
+        }
+        Update: {
+          address1?: string
+          address2?: string | null
+          city?: string
+          contact_name?: string
+          country?: string
+          created_at?: string
+          email?: string | null
+          gstin?: string | null
+          id?: string
+          is_active?: boolean
+          is_default?: boolean
+          name?: string
+          phone?: string
+          postal_code?: string
+          registrations?: NonNullable<Json>
+          state?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       products: {
         Row: {
           created_at: string
@@ -542,6 +606,7 @@ export type Database = {
           is_demo: boolean
           name: string
           sku: string
+          unit_value: number | null
           updated_at: string
         }
         ComputedFields: never
@@ -551,6 +616,7 @@ export type Database = {
           is_demo?: boolean
           name: string
           sku: string
+          unit_value?: number | null
           updated_at?: string
         }
         Update: {
@@ -559,6 +625,7 @@ export type Database = {
           is_demo?: boolean
           name?: string
           sku?: string
+          unit_value?: number | null
           updated_at?: string
         }
         Relationships: []
@@ -641,6 +708,110 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      rate_cards: {
+        Row: {
+          cod_min: number
+          cod_percent: number
+          courier_id: string
+          created_at: string
+          fuel_percent: number
+          gst_percent: number
+          id: string
+          slabs: NonNullable<Json>
+          updated_at: string
+          uploaded_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          cod_min?: number
+          cod_percent?: number
+          courier_id: string
+          created_at?: string
+          fuel_percent?: number
+          gst_percent?: number
+          id?: string
+          slabs: NonNullable<Json>
+          updated_at?: string
+          uploaded_by?: string | null
+        }
+        Update: {
+          cod_min?: number
+          cod_percent?: number
+          courier_id?: string
+          created_at?: string
+          fuel_percent?: number
+          gst_percent?: number
+          id?: string
+          slabs?: NonNullable<Json>
+          updated_at?: string
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rate_cards_courier_id_fkey"
+            columns: ["courier_id"]
+            isOneToOne: true
+            referencedRelation: "couriers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rate_cards_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      receivers: {
+        Row: {
+          address1: string
+          address2: string | null
+          city: string
+          country: string
+          created_at: string
+          email: string | null
+          id: string
+          last_used_at: string
+          name: string
+          phone: string
+          postal_code: string
+          state: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          address1: string
+          address2?: string | null
+          city: string
+          country?: string
+          created_at?: string
+          email?: string | null
+          id?: string
+          last_used_at?: string
+          name: string
+          phone: string
+          postal_code: string
+          state?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address1?: string
+          address2?: string | null
+          city?: string
+          country?: string
+          created_at?: string
+          email?: string | null
+          id?: string
+          last_used_at?: string
+          name?: string
+          phone?: string
+          postal_code?: string
+          state?: string | null
+          updated_at?: string
+        }
+        Relationships: []
       }
       remittance_items: {
         Row: {
@@ -988,7 +1159,11 @@ export type Database = {
           aggregator_ref: string | null
           attempt_count: number
           awb: string | null
+          booked_at: string | null
           booked_via_api: boolean
+          booking_price: number | null
+          booking_quote: Json | null
+          boxes: number
           cancelled_at: string | null
           carrier_name: string | null
           cod_amount: number | null
@@ -1009,16 +1184,23 @@ export type Database = {
           invoice_no: string | null
           is_delayed: boolean
           is_demo: boolean
+          is_fragile: boolean
+          is_test: boolean
           label_path: string | null
           last_event_at: string | null
           last_location: string | null
           length_cm: number | null
+          manifest_ref: string | null
           next_poll_at: string | null
           order_date: string | null
           order_no: string
           origin_city: string | null
           origin_postal_code: string | null
           payment_type: Database["public"]["Enums"]["payment_type"]
+          pickup_address_id: string | null
+          pickup_ref: string | null
+          pickup_scheduled_at: string | null
+          pickup_status: string | null
           poll_error_count: number
           public_token: string
           raw_import: Json | null
@@ -1043,7 +1225,11 @@ export type Database = {
           aggregator_ref?: string | null
           attempt_count?: number
           awb?: string | null
+          booked_at?: string | null
           booked_via_api?: boolean
+          booking_price?: number | null
+          booking_quote?: Json | null
+          boxes?: number
           cancelled_at?: string | null
           carrier_name?: string | null
           cod_amount?: number | null
@@ -1064,16 +1250,23 @@ export type Database = {
           invoice_no?: string | null
           is_delayed?: boolean
           is_demo?: boolean
+          is_fragile?: boolean
+          is_test?: boolean
           label_path?: string | null
           last_event_at?: string | null
           last_location?: string | null
           length_cm?: number | null
+          manifest_ref?: string | null
           next_poll_at?: string | null
           order_date?: string | null
           order_no: string
           origin_city?: string | null
           origin_postal_code?: string | null
           payment_type?: Database["public"]["Enums"]["payment_type"]
+          pickup_address_id?: string | null
+          pickup_ref?: string | null
+          pickup_scheduled_at?: string | null
+          pickup_status?: string | null
           poll_error_count?: number
           public_token?: string
           raw_import?: Json | null
@@ -1097,7 +1290,11 @@ export type Database = {
           aggregator_ref?: string | null
           attempt_count?: number
           awb?: string | null
+          booked_at?: string | null
           booked_via_api?: boolean
+          booking_price?: number | null
+          booking_quote?: Json | null
+          boxes?: number
           cancelled_at?: string | null
           carrier_name?: string | null
           cod_amount?: number | null
@@ -1118,16 +1315,23 @@ export type Database = {
           invoice_no?: string | null
           is_delayed?: boolean
           is_demo?: boolean
+          is_fragile?: boolean
+          is_test?: boolean
           label_path?: string | null
           last_event_at?: string | null
           last_location?: string | null
           length_cm?: number | null
+          manifest_ref?: string | null
           next_poll_at?: string | null
           order_date?: string | null
           order_no?: string
           origin_city?: string | null
           origin_postal_code?: string | null
           payment_type?: Database["public"]["Enums"]["payment_type"]
+          pickup_address_id?: string | null
+          pickup_ref?: string | null
+          pickup_scheduled_at?: string | null
+          pickup_status?: string | null
           poll_error_count?: number
           public_token?: string
           raw_import?: Json | null
@@ -1166,6 +1370,13 @@ export type Database = {
             columns: ["customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shipments_pickup_address_id_fkey"
+            columns: ["pickup_address_id"]
+            isOneToOne: false
+            referencedRelation: "pickup_addresses"
             referencedColumns: ["id"]
           },
         ]

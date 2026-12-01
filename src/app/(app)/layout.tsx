@@ -13,6 +13,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div style={{ "--brand": settings.brandColor } as CSSProperties}>
       <AppShell
+        testMode={settings.testMode}
         brandName={settings.companyName}
         logoUrl={settings.logoUrl}
         items={items}

@@ -93,6 +93,18 @@ export async function saveTrackingSettingsAction(_prev: ActionResult | null, for
 
 const LOGO_TYPES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg" };
 
+/** Booking test mode: on = no real bookings (sandbox or simulated). Audited both ways. */
+export async function saveBookingSettingsAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const who = await admin();
+  if (isResult(who)) return who;
+  const testMode = form.get("test_mode") === "on";
+  const db = await supabaseServer();
+  const { error } = await db.from("app_settings").update({ test_mode: testMode }).eq("id", true);
+  if (error) return { ok: false, message: `Saving failed: ${error.message}` };
+  revalidatePath("/", "layout");
+  return { ok: true, message: testMode ? "Test mode is on: bookings are simulated (or sent to a courier sandbox)." : "Test mode is off: bookings are real and cost money." };
+}
+
 export async function uploadLogoAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
   const who = await admin();
   if (isResult(who)) return who;

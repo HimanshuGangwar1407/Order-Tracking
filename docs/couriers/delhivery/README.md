@@ -65,3 +65,20 @@ We ask for `Authorization: Bearer <DELHIVERY_WEBHOOK_SECRET>` on
 - **Label:** the packing-slip API (`GET /api/p/packing_slip?wbns=`) returns data for designing
   your own slip, not a printable file, so the app generates the label (Code 128 AWB barcode).
 - **POD:** no POD download API is used; PODs are recorded in the app.
+
+## Send a Parcel (rates, pickup, warehouses) — added 2026-12-01
+- **Rates:** `GET /api/kinko/v1/invoice/charges/.json?md=S&cgm=<grams>&o_pin&d_pin&ss=Delivered` ("Invoice -
+  Shipping Charge API", "approximated values"). *Verified live:* array with `total_amount` (incl. GST),
+  `charge_DL`, `charge_COD`, `charge_FS`, `tax_data`, `zone`, `charged_weight`, `divisor: 5000`. The documented
+  parameters have no payment type, so COD charges aren't included; no delivery time. Only Surface (md=S) is
+  quoted: the order-creation docs have no field to book Express. Limit: 40 requests/minute.
+- **PIN check:** `GET /c/api/pin-codes/json/?filter_codes=<pin>` → `delivery_codes[].postal_code {pre_paid, cod,
+  pickup, district, state_code, is_oda}`; an empty list = not serviceable (*verified live*).
+- **Pickup:** `POST /fm/request/new/ {pickup_time hh:mm:ss, pickup_date, pickup_location, expected_package_count}`
+  → 201 `{pickup_id, …}`.
+- **Warehouse:** `POST /api/backend/clientwarehouse/create/` (name, registered_name, phone, email, address, city,
+  pin, country, return_*). Booking refers to the warehouse by its name.
+- **Manifest:** booking is the manifestation; no separate call.
+- **Staging (test mode):** `https://staging-express.delhivery.com` with its own token in
+  `DELHIVERY_STAGING_API_TOKEN` (optional `DELHIVERY_STAGING_BASE_URL`). Without it, test bookings are simulated.
+- No wallet / balance endpoint is documented.

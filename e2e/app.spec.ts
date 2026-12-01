@@ -231,6 +231,129 @@ test.describe("Admin", () => {
     await ctx.close();
   });
 
+  test("send a parcel in test mode: pickup address, live rates, book, label, pickup, shipment, cancel", async ({ page }) => {
+    test.setTimeout(240_000);
+    const i = info();
+    const db = adminDb();
+    const { data: s } = await db.from("app_settings").select("test_mode").single();
+    expect(s!.test_mode).toBe(true); // never book for real from a test
+
+    // 1. Pickup address, registered (test) with every courier.
+    await page.goto("/settings/pickup-addresses", { waitUntil: "networkidle" });
+    const form = page.locator("form", { has: page.getByRole("button", { name: "Add pickup address" }) });
+    await form.getByLabel("Name (shown to couriers)").fill(`E2E ${i.run} WH`);
+    await form.getByLabel("Contact person").fill("E2E Contact");
+    await form.getByLabel("Phone").fill("9876543210");
+    await form.getByLabel("Address", { exact: true }).fill("Plot 4, Industrial Area");
+    await form.getByLabel("City").fill("Roorkee");
+    await form.getByLabel("State").fill("Uttarakhand");
+    await form.getByLabel("PIN code").fill("247661");
+    await form.getByLabel("GSTIN").fill("05ABCDE1234F1Z5");
+    await form.getByRole("button", { name: "Add pickup address" }).click();
+    await expect(page.getByText("Pickup address added.")).toBeVisible();
+    await page.reload({ waitUntil: "networkidle" });
+    const card = page.locator("div.rounded-xl", { hasText: `E2E ${i.run} WH` }).first();
+    for (const b of await card.getByRole("button", { name: "Register (test)" }).all()) {
+      await b.click();
+      await expect(card.getByText(/Test mode: recorded as registered/).first()).toBeVisible();
+    }
+
+    // 2. Parcel → live rates (COD) → book a test shipment.
+    await page.goto("/send", { waitUntil: "networkidle" });
+    const pickupSelect = page.getByLabel("Pickup address");
+    await pickupSelect.selectOption((await pickupSelect.locator("option", { hasText: `E2E ${i.run} WH` }).getAttribute("value"))!);
+    await page.getByLabel("Name *").fill(`E2E ${i.run} Receiver`);
+    await page.getByLabel("Phone *").fill("9876543210");
+    await page.getByLabel("PIN code *").fill("110001");
+    await expect(page.getByLabel("City *")).not.toHaveValue("", { timeout: 20_000 }); // filled from the PIN
+    await page.getByLabel("Address *").fill("12 MG Road, Connaught Place");
+    await page.getByLabel("SKU").first().fill(`E2E-${i.run}-SKU`);
+    await page.getByLabel("Product name").first().fill("E2E product");
+    await page.getByLabel("Unit value (₹)").first().fill("499");
+    await page.getByLabel("Dead weight (kg) *").fill("1.2");
+    await page.getByLabel("Length (cm)").fill("20");
+    await page.getByLabel("Width (cm)").fill("15");
+    await page.getByLabel("Height (cm)").fill("10");
+    await page.getByLabel("Category of goods").fill("Nutritional supplements");
+    await page.getByLabel("Payment").selectOption("COD");
+    await page.getByLabel("COD amount (₹) *").fill("499");
+    await page.getByLabel("Order no.").fill(`E2E-${i.run}-P1`);
+    await page.getByRole("button", { name: "Get rates" }).click();
+    await expect(page.getByText(/options? for .* 110001/)).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText("Cheapest").first()).toBeVisible();
+    await page.getByRole("button", { name: "Choose" }).first().click();
+    await expect(page.getByRole("heading", { name: "Book a TEST shipment?" })).toBeVisible();
+    await page.getByRole("button", { name: "Book test shipment" }).click();
+    await expect(page.getByText("Test shipment booked")).toBeVisible({ timeout: 60_000 });
+    const awb = (await page.locator("strong.font-mono").innerText()).trim();
+    expect(awb).toMatch(/^TEST/);
+
+    // 3. Label (thermal) and pickup.
+    const href = await page.getByRole("link", { name: "Label 4×6 (thermal)" }).getAttribute("href");
+    const label = await page.request.get(href!);
+    expect(label.status()).toBe(200);
+    expect(label.headers()["content-type"]).toContain("application/pdf");
+    await page.getByRole("button", { name: "Schedule pickup" }).click();
+    await expect(page.getByText(/Test mode: pickup recorded/)).toBeVisible({ timeout: 30_000 });
+
+    // 4. In Shipments, with booking details; then cancel it.
+    await page.getByRole("link", { name: "View shipment & tracking" }).click();
+    await expect(page.getByRole("heading", { name: awb })).toBeVisible();
+    await expect(page.getByText("TEST", { exact: true })).toBeVisible();
+    await expect(page.getByText(/requested for/)).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Confirm cancel" }).click();
+    await expect(page.getByText("Shipment cancelled.")).toBeVisible({ timeout: 30_000 });
+    const { data: row } = await db.from("shipments").select("current_status, is_test, is_demo, booking_price").eq("awb", awb).single();
+    expect(row).toMatchObject({ current_status: "CANCELLED", is_test: true, is_demo: true });
+    expect(Number(row!.booking_price)).toBeGreaterThan(0);
+  });
+
+  test("send a parcel: a PIN no courier serves gets a clear message", async ({ page }) => {
+    const i = info();
+    await page.goto("/send", { waitUntil: "networkidle" });
+    const pickupSelect = page.getByLabel("Pickup address");
+    await pickupSelect.selectOption((await pickupSelect.locator("option", { hasText: `E2E ${i.run} WH` }).getAttribute("value"))!);
+    await page.getByLabel("Name *").fill("Nobody");
+    await page.getByLabel("Phone *").fill("9876543210");
+    await page.getByLabel("PIN code *").fill("999999");
+    await page.getByLabel("Address *").fill("Nowhere Road 1");
+    await page.getByLabel("City *").fill("Nowhere");
+    await page.getByLabel("SKU").first().fill("X");
+    await page.getByLabel("Dead weight (kg) *").fill("1");
+    await page.getByLabel("Declared value (₹)").fill("100");
+    await page.getByRole("button", { name: "Get rates" }).click();
+    await expect(page.getByText("No courier can take this parcel.")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/Not serviceable ·/).first()).toBeVisible();
+  });
+
+  test("bulk booking in test mode: rates for each parcel, book all, one labels PDF", async ({ page }) => {
+    test.setTimeout(240_000);
+    const i = info();
+    const file = join(tmpdir(), `e2e-bulk-${i.run}.csv`);
+    writeFileSync(
+      file,
+      [
+        "order_no,receiver_name,phone,address,city,pin,sku,product,qty,unit_value,weight_kg,length_cm,width_cm,height_cm,payment,cod_amount,category",
+        `E2E-${i.run}-B1,E2E ${i.run} Bulk One,9876543210,12 MG Road,New Delhi,110001,E2E-${i.run}-SKU,E2E product,2,250,1.2,20,15,10,COD,500,Nutritional supplements`,
+        `E2E-${i.run}-B2,E2E ${i.run} Bulk Two,9876500000,4 Park Street,Kolkata,700016,E2E-${i.run}-SKU,E2E product,1,300,0.8,15,10,10,Prepaid,,Nutritional supplements`,
+      ].join("\n"),
+    );
+    await page.goto("/send/bulk", { waitUntil: "networkidle" });
+    await page.getByLabel("Pickup address").selectOption({ label: `E2E ${i.run} WH` });
+    await page.getByLabel("Bulk booking file").setInputFiles(file);
+    await expect(page.getByText(/2 parcels · 0 with errors/)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Get rates for all" }).click();
+    await expect(page.getByText(/2 quoted/)).toBeVisible({ timeout: 120_000 });
+    await page.getByRole("button", { name: /^Book 2 parcels/ }).click();
+    await page.getByRole("button", { name: "Book test parcels" }).click();
+    await expect(page.getByText(/2 booked/)).toBeVisible({ timeout: 120_000 });
+    const href = await page.getByRole("link", { name: "All labels A4" }).getAttribute("href");
+    const pdf = await page.request.get(href!);
+    expect(pdf.status()).toBe(200);
+    expect(pdf.headers()["content-type"]).toContain("application/pdf");
+  });
+
   test("settings save", async ({ page }) => {
     await page.goto("/settings");
     await page.getByRole("button", { name: "Save tracking settings" }).click();
@@ -239,7 +362,7 @@ test.describe("Admin", () => {
 
   test("every main page fits a phone screen", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["/dashboard", "/shipments", "/shipments/new", "/track", "/exceptions", "/trace", "/cod-remittance", "/cod-remittance/upload", "/cod-returns", "/couriers", "/reports", "/notifications", "/settings", "/users", "/audit"]) {
+    for (const path of ["/dashboard", "/shipments", "/shipments/new", "/track", "/exceptions", "/trace", "/send", "/send/bulk", "/settings/pickup-addresses", "/cod-remittance", "/cod-remittance/upload", "/cod-returns", "/couriers", "/reports", "/notifications", "/settings", "/users", "/audit"]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       expect(await fitsWidth(page), `${path} scrolls sideways on mobile`).toBe(true);
@@ -280,6 +403,17 @@ test.describe("Management (view only)", () => {
     if (await first.count()) {
       await first.click();
       await expect(page.getByText(/View only/)).toBeVisible();
+    }
+  });
+
+  test("can compare rates on Send a Parcel but not book, bulk book or manage pickup addresses", async ({ page }) => {
+    const res = await page.goto("/send");
+    expect(res?.status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Send a Parcel" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Book many parcels from a CSV" })).toHaveCount(0);
+    for (const path of ["/send/bulk", "/settings/pickup-addresses"]) {
+      await page.goto(path);
+      await expect(page, path).toHaveURL(/\/dashboard/);
     }
   });
 });
