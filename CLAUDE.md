@@ -218,10 +218,13 @@ Notes:
 - **Done 2026-12-01:** all modules built; full pass green: `npm run check` (216 tests), `npm run build`,
   `npm run check:pages`, `npm run smoke` and `npm run e2e` (12 browser tests incl. Remove demo data) against
   the production build. Demo data was removed again after the test; reload with `npm run seed:demo`.
-- **Open (needs the user):** the Shipway token in `.env.local` equals the sample token printed in Shipway's
-  public API docs (a test account with one 2022 order), not the user's own account. Replace
-  `SHIPWAY_API_TOKEN` (base64 of "<email>:<License Key>" from Shipway → Profile → Manage profile) in
-  `.env.local` and Vercel. Booking settings per courier (Couriers page) are needed before API bookings.
+- **Shipway (2026-12-01):** `.env.local` now has the user's own `SHIPWAY_USERNAME` (account email) +
+  `SHIPWAY_PASSWORD` (License Key; login is by OTP, the API never uses a login password). The old
+  `SHIPWAY_API_TOKEN` was Shipway's public docs sample and is refused by the adapter. Vercel still holds
+  the sample token until the user approves replacing it. First real import: 304 orders (19 Oct to
+  1 Dec), matched Shipway one-to-one; Shipway's Tracking API returns word statuses ("DELIVERED"),
+  mapped in `shipway/status-map.ts`.
+- **Open (needs the user):** Booking settings per courier (Couriers page) are needed before API bookings.
   `RESEND_API_KEY` / `EMAIL_FROM` for email. Merge this branch to main to make the new cron routes live
   (the pg_cron jobs already call them; until then they get 404s).
 - **Company name:** set in Settings. The user's request left it as the placeholder "[Company name]".
