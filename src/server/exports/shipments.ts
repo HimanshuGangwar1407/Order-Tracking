@@ -17,6 +17,7 @@ export interface ExportShipment {
   current_status: string;
   last_location: string | null;
   created_at: string;
+  shipment_date?: string | null;
   dispatched_at: string | null;
   edd: string | null;
   delivered_at: string | null;
@@ -51,7 +52,7 @@ export function shipmentsTable(rows: ExportShipment[], tz: string, subtitle?: st
     { key: "cod", label: "COD amount", value: (r) => r.cod_amount, numeric: true, width: 0.9 },
     { key: "value", label: "Value", value: (r) => r.declared_value, numeric: true, width: 0.9 },
     { key: "products", label: "Products (SKU x qty, batch)", value: (r) => (r.items ?? []).map((i) => `${i.sku} x${i.qty}${i.batch_no ? ` (${i.batch_no})` : ""}`).join("; "), width: 2.2 },
-    { key: "created", label: "Created", value: (r) => inTz(r.created_at, tz) },
+    { key: "created", label: "Date", value: (r) => inTz(r.shipment_date ?? r.created_at, tz) },
     { key: "dispatched", label: "Dispatched", value: (r) => inTz(r.dispatched_at, tz) },
     { key: "edd", label: "EDD", value: (r) => r.edd ?? "", width: 0.8 },
     { key: "delivered", label: "Delivered", value: (r) => inTz(r.delivered_at, tz) },

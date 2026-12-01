@@ -51,11 +51,11 @@ export async function traceProducts(f: TraceFilters, cap = 5000): Promise<TraceR
   let query = db
     .from("shipment_items")
     .select(
-      "sku, name, batch_no, qty, shipment:shipments!inner(id, order_no, invoice_no, awb, created_at, delivered_at, ship_to_name, ship_to_phone, ship_to_city, ship_to_state, ship_to_country, current_status, courier:couriers(name), customer:customers(name, company))",
+      "sku, name, batch_no, qty, shipment:shipments!inner(id, order_no, invoice_no, awb, shipment_date, delivered_at, ship_to_name, ship_to_phone, ship_to_city, ship_to_state, ship_to_country, current_status, courier:couriers(name), customer:customers(name, company))",
     )
     .or(`sku.${op}.${pattern},name.${op}.${pattern},batch_no.${op}.${pattern}`);
-  if (f.from) query = query.gte("shipment.created_at", `${f.from}T00:00:00+05:30`);
-  if (f.to) query = query.lte("shipment.created_at", `${f.to}T23:59:59+05:30`);
+  if (f.from) query = query.gte("shipment.shipment_date", `${f.from}T00:00:00+05:30`);
+  if (f.to) query = query.lte("shipment.shipment_date", `${f.to}T23:59:59+05:30`);
   const { data, error } = await query.limit(cap);
   if (error) throw new Error(`Trace failed: ${error.message}`);
   return (data ?? [])
@@ -68,7 +68,7 @@ export async function traceProducts(f: TraceFilters, cap = 5000): Promise<TraceR
       orderNo: i.shipment.order_no,
       invoiceNo: i.shipment.invoice_no,
       awb: i.shipment.awb,
-      date: i.shipment.created_at,
+      date: i.shipment.shipment_date ?? "", // never null: coalesce(order_date, created_at)
       deliveredAt: i.shipment.delivered_at,
       customer: i.shipment.customer?.name ?? i.shipment.ship_to_name ?? "—",
       company: i.shipment.customer?.company ?? null,

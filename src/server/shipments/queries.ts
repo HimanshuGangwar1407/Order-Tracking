@@ -13,7 +13,7 @@ export const PAGE_SIZE = 25;
 export const PAGE_SIZES = [25, 50, 100] as const;
 
 export const SORTS = {
-  created: "created_at",
+  created: "shipment_date", // order date, else created in the app
   dispatched: "dispatched_at",
   edd: "edd",
   updated: "current_status_at",
@@ -109,7 +109,7 @@ export function sanitizeSearch(q: string): string {
 }
 
 export const LIST_COLUMNS =
-  "id, order_no, invoice_no, awb, ship_to_name, ship_to_phone, ship_to_city, ship_to_state, ship_to_country, payment_type, cod_amount, declared_value, currency, current_status, current_status_at, last_location, created_at, dispatched_at, edd, delivered_at, is_delayed, is_demo, attempt_count, weight_kg, courier:couriers(id, name, code, adapter_key)";
+  "id, order_no, invoice_no, awb, ship_to_name, ship_to_phone, ship_to_city, ship_to_state, ship_to_country, payment_type, cod_amount, declared_value, currency, current_status, current_status_at, last_location, created_at, shipment_date, dispatched_at, edd, delivered_at, is_delayed, is_demo, attempt_count, weight_kg, courier:couriers(id, name, code, adapter_key)";
 
 /** Shipment IDs whose items match a SKU, product name or batch number. */
 async function idsByItem(db: Db, term: string): Promise<string[]> {
@@ -154,8 +154,8 @@ export function applyFilters<Q>(query: Q, f: ShipmentFilters, ids: string[]): Q 
   if (f.statuses.length) q = q.in("current_status", f.statuses);
   if (f.courierId) q = q.eq("courier_id", f.courierId);
   if (f.delayedOnly) q = q.eq("is_delayed", true);
-  if (f.from) q = q.gte("created_at", `${f.from}T00:00:00+05:30`);
-  if (f.to) q = q.lt("created_at", nextDay(f.to));
+  if (f.from) q = q.gte("shipment_date", `${f.from}T00:00:00+05:30`);
+  if (f.to) q = q.lt("shipment_date", nextDay(f.to));
   if (f.state) q = q.ilike("ship_to_state", sanitizeSearch(f.state));
   if (f.country) q = q.eq("ship_to_country", f.country);
   if (f.payment) q = q.eq("payment_type", f.payment);

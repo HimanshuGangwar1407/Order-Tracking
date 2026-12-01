@@ -44,8 +44,8 @@ async function shipmentsIn(db: Db, range: ReportRange, select: string) {
     const { data, error } = await db
       .from("shipments")
       .select(select)
-      .gte("created_at", startTs(range.from))
-      .lt("created_at", endTs(range.to))
+      .gte("shipment_date", startTs(range.from))
+      .lt("shipment_date", endTs(range.to))
       .order("created_at")
       .range(from, from + 999);
     if (error) throw new Error(error.message);
@@ -225,9 +225,9 @@ export const REPORTS: ReportDef[] = [
     async build(db, range) {
       const { data, error } = await db
         .from("shipment_items")
-        .select("sku, name, batch_no, qty, shipment:shipments!inner(created_at, current_status)")
-        .gte("shipment.created_at", startTs(range.from))
-        .lt("shipment.created_at", endTs(range.to))
+        .select("sku, name, batch_no, qty, shipment:shipments!inner(shipment_date, current_status)")
+        .gte("shipment.shipment_date", startTs(range.from))
+        .lt("shipment.shipment_date", endTs(range.to))
         .limit(50_000);
       if (error) throw new Error(error.message);
       const map = new Map<string, { sku: string; product: string; units: number; shipments: number; delivered: number; returned: number; batches: Set<string> }>();
@@ -272,9 +272,9 @@ export const REPORTS: ReportDef[] = [
     async build(db, range, tz) {
       const { data, error } = await db
         .from("cod_records")
-        .select("amount, status, collected_at, remitted_at, remittance_ref, remitted_amount, shipment:shipments!inner(awb, order_no, created_at, current_status, delivered_at, courier:couriers(name))")
-        .gte("shipment.created_at", startTs(range.from))
-        .lt("shipment.created_at", endTs(range.to))
+        .select("amount, status, collected_at, remitted_at, remittance_ref, remitted_amount, shipment:shipments!inner(awb, order_no, shipment_date, current_status, delivered_at, courier:couriers(name))")
+        .gte("shipment.shipment_date", startTs(range.from))
+        .lt("shipment.shipment_date", endTs(range.to))
         .limit(50_000);
       if (error) throw new Error(error.message);
       const now = Date.now();
@@ -328,9 +328,9 @@ export const REPORTS: ReportDef[] = [
     async build(db, range, tz) {
       const { data, error } = await db
         .from("rto_records")
-        .select("reason_code, reason, status, initiated_at, received_at, condition, shipment:shipments!inner(awb, order_no, created_at, ship_to_city, ship_to_state, payment_type, declared_value, courier:couriers(name))")
-        .gte("shipment.created_at", startTs(range.from))
-        .lt("shipment.created_at", endTs(range.to))
+        .select("reason_code, reason, status, initiated_at, received_at, condition, shipment:shipments!inner(awb, order_no, shipment_date, ship_to_city, ship_to_state, payment_type, declared_value, courier:couriers(name))")
+        .gte("shipment.shipment_date", startTs(range.from))
+        .lt("shipment.shipment_date", endTs(range.to))
         .limit(50_000);
       if (error) throw new Error(error.message);
       const reason = (c: string | null) => RTO_REASONS.find(([v]) => v === c)?.[1] ?? c ?? "";

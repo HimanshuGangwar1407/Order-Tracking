@@ -859,6 +859,7 @@ export type Database = {
           ship_to_phone: string | null
           ship_to_postal_code: string | null
           ship_to_state: string | null
+          shipment_date: string | null
           source: string
           updated_at: string
           weight_kg: number | null
@@ -912,6 +913,7 @@ export type Database = {
           ship_to_phone?: string | null
           ship_to_postal_code?: string | null
           ship_to_state?: string | null
+          shipment_date?: string | null
           source?: string
           updated_at?: string
           weight_kg?: number | null
@@ -965,6 +967,7 @@ export type Database = {
           ship_to_phone?: string | null
           ship_to_postal_code?: string | null
           ship_to_state?: string | null
+          shipment_date?: string | null
           source?: string
           updated_at?: string
           weight_kg?: number | null

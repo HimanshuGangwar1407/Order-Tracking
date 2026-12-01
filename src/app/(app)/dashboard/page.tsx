@@ -56,8 +56,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     db.rpc("dashboard_kpis", { from_ts: p.fromTs, to_ts: p.toTs }),
     db.rpc("shipments_per_day", { from_ts: p.fromTs, to_ts: p.toTs, tz }),
     db.rpc("courier_performance", { from_ts: p.fromTs, to_ts: p.toTs, by_state: false }),
-    db.from("shipments").select("current_status").gte("created_at", p.fromTs).lt("created_at", p.toTs).limit(20000),
-    db.from("shipments").select("id, awb, order_no, current_status, created_at, ship_to_name, ship_to_city, courier:couriers(name)").order("created_at", { ascending: false }).limit(8),
+    db.from("shipments").select("current_status").gte("shipment_date", p.fromTs).lt("shipment_date", p.toTs).limit(20000),
+    db.from("shipments").select("id, awb, order_no, current_status, shipment_date, ship_to_name, ship_to_city, courier:couriers(name)").order("shipment_date", { ascending: false }).limit(8),
     db.from("exceptions").select("id, type, priority, opened_at, shipment:shipments(id, awb, order_no)").neq("status", "RESOLVED").order("opened_at", { ascending: false }).limit(8),
     db.from("shipments").select("id", { count: "exact", head: true }),
   ]);
@@ -89,7 +89,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Dashboard" description={`Shipments created ${p.from === p.to ? `on ${formatDate(`${p.from}T12:00:00+05:30`, tz)}` : `from ${formatDate(`${p.from}T12:00:00+05:30`, tz)} to ${formatDate(`${p.to}T12:00:00+05:30`, tz)}`}.`} actions={<RealtimeRefresh />} />
+      <PageHeader title="Dashboard" description={`Shipments dated (order date) ${p.from === p.to ? `on ${formatDate(`${p.from}T12:00:00+05:30`, tz)}` : `from ${formatDate(`${p.from}T12:00:00+05:30`, tz)} to ${formatDate(`${p.to}T12:00:00+05:30`, tz)}`}.`} actions={<RealtimeRefresh />} />
 
       <form className="flex flex-wrap items-end gap-2">
         <div className="flex gap-1 rounded-lg bg-slate-100 p-1 text-sm">
@@ -179,7 +179,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-slate-900">{s.awb ?? s.order_no}</p>
                         <p className="truncate text-xs text-slate-500">
-                          {s.courier?.name ?? "—"} · {[s.ship_to_name, s.ship_to_city].filter(Boolean).join(", ")} · {formatDateTime(s.created_at, tz)}
+                          {s.courier?.name ?? "—"} · {[s.ship_to_name, s.ship_to_city].filter(Boolean).join(", ")} · {formatDateTime(s.shipment_date, tz)}
                         </p>
                       </div>
                       <StatusBadge status={s.current_status as NormalizedStatus} />
