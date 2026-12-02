@@ -5,6 +5,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { BOOKING_FIELDS, missingBookingFields } from "@/lib/couriers/booking-fields";
+import { carrierBrand, carrierNamePattern } from "@/lib/couriers/carrier";
 import { CONNECTION_META, connectionState, type ConnectionState } from "@/lib/couriers/connection";
 import { getCourierEnvStatus, type CourierEnvStatus } from "@/lib/couriers/env";
 import { createConfiguredAdapter, findCourierDefinition, listCourierDefinitions } from "@/lib/couriers/registry";
@@ -49,11 +50,15 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
     supabase.rpc("courier_performance", { from_ts: range.from, to_ts: range.to, by_state: true }),
     Promise.all(
       (couriers ?? []).map(async (c) => {
-        const [all, active] = await Promise.all([
-          supabase.from("shipments").select("id", { count: "exact", head: true }).eq("courier_id", c.id),
-          supabase.from("shipments").select("id", { count: "exact", head: true }).eq("courier_id", c.id).not("current_status", "in", "(DELIVERED,RTO_DELIVERED,CANCELLED)"),
+        // Same rule as the Shipments courier filter: tracked with it, booked through it, or carried by it.
+        const like = carrierNamePattern(carrierBrand(c.name) ?? c.name);
+        const mine = [`courier_id.eq.${c.id}`, `aggregator_courier_id.eq.${c.id}`, ...(like ? [`carrier_name.ilike.${like}`] : [])].join(",");
+        const [all, active, via] = await Promise.all([
+          supabase.from("shipments").select("id", { count: "exact", head: true }).or(mine),
+          supabase.from("shipments").select("id", { count: "exact", head: true }).or(mine).not("current_status", "in", "(DELIVERED,RTO_DELIVERED,CANCELLED)"),
+          like ? supabase.from("shipments").select("id", { count: "exact", head: true }).ilike("carrier_name", like.slice(1, -1).replace("*", "%")).neq("courier_id", c.id) : Promise.resolve({ count: 0 }),
         ]);
-        return [c.id, { all: all.count ?? 0, active: active.count ?? 0 }] as const;
+        return [c.id, { all: all.count ?? 0, active: active.count ?? 0, via: via.count ?? 0 }] as const;
       }),
     ),
   ]);
@@ -101,7 +106,7 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
       imports: (runs ?? []).filter((r) => r.courier_id === c.id && r.kind === "IMPORT").slice(0, 8),
       method: IMPORT_METHODS[c.adapter_key] ?? null,
       bySource: sourceCounts.get(c.id) ?? {},
-      count: countBy.get(c.id) ?? { all: 0, active: 0 },
+      count: countBy.get(c.id) ?? { all: 0, active: 0, via: 0 },
     };
   });
 
@@ -133,7 +138,8 @@ export default async function Page({ searchParams }: PageProps<"/couriers">) {
                     <Link href={`/shipments?courier=${c.id}`} className="text-brand hover:underline">
                       {c.count.all} shipment{c.count.all === 1 ? "" : "s"}
                     </Link>{" "}
-                    · {c.count.active} active · Integration: {c.def ? c.def.displayName : <code className="text-red-700">{c.adapter_key}</code>}
+                    · {c.count.active} active
+                    {c.count.via ? <> · {c.count.via} booked through an aggregator</> : null} · Integration: {c.def ? c.def.displayName : <code className="text-red-700">{c.adapter_key}</code>}
                   </p>
                   <Problem state={c.state} env={c.env} lastError={c.last_error} registered={!!c.def} />
                 </div>

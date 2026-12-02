@@ -4,7 +4,7 @@ import { shipwayToken } from "@/lib/couriers/shipway/adapter";
 import { getCourierEnvStatus, readCourierCredentials } from "@/lib/couriers/env";
 import { shipwayCourier } from "@/lib/couriers/shipway/adapter";
 import { CourierNotConfigured } from "@/lib/couriers/types";
-import { carrierCode, importShipway, istDate, shipwayOrderToImport } from "./shipway-orders";
+import { carrierCode, importShipway, sweepWindow, istDate, shipwayOrderToImport } from "./shipway-orders";
 import { findUnchanged, shipmentFields, stableJson } from "./record";
 import { ekartWebhookRefs } from "./webhook-discovery";
 
@@ -132,6 +132,22 @@ describe("Shipway listing pagination", () => {
     const p2 = await fetchShipwayOrdersPage(creds, { dateFrom: "2026-11-01", dateTo: "2026-11-08", page: 2 }, { fetch: fakeFetch });
     expect([p1.orders.length, p2.orders.length]).toEqual([100, 3]);
     expect(urls[1]).toBe("https://app.shipway.com/api/getorders?date_from=2026-11-01&date_to=2026-11-08&page=2");
+  });
+
+  it("re-sweeps the last 45 days one 7-day window per run, then starts again", () => {
+    const now = new Date("2026-12-02T06:00:00Z"); // 2 Dec in India; recent window starts 29 Nov
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let run = 0; run < 8; run++) {
+      const w = sweepWindow(cursor, now);
+      seen.push(`${w.from}..${w.to}`);
+      cursor = w.next;
+    }
+    expect(seen).toEqual(["2026-11-22..2026-11-29", "2026-11-15..2026-11-22", "2026-11-08..2026-11-15", "2026-11-01..2026-11-08", "2026-10-25..2026-11-01", "2026-10-18..2026-10-25", "2026-11-22..2026-11-29", "2026-11-15..2026-11-22"]);
+    // An order dated 18 Nov that reached Shipway on 1 Dec is read within the first runs.
+    expect(seen.some((s) => s.startsWith("2026-11-15"))).toBe(true);
+    // A cursor outside the range (old state) restarts at the recent window.
+    expect(sweepWindow("2025-01-01", now).to).toBe("2026-11-29");
   });
 
   it("does nothing when Shipway isn't configured", async () => {

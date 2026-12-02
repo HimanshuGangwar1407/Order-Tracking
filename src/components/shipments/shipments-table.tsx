@@ -8,6 +8,7 @@ import { ArrowDown, ArrowUp, Columns3, Download, RefreshCw, XCircle } from "luci
 import { StatusBadge, buttonClasses, inputClasses } from "@/components/ui";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import type { NormalizedStatus } from "@/lib/couriers/types";
+import { carrierLabel } from "@/lib/couriers/carrier";
 import { bulkCancelAction, bulkRefreshAction, type BulkResult } from "@/app/(app)/shipments/actions";
 
 export interface TableRow {
@@ -36,6 +37,8 @@ export interface TableRow {
   is_demo: boolean;
   attempt_count: number;
   courier: { id: string; name: string } | null;
+  /** Who carries it when booked through an aggregator ("Delhivery Surface (2kg)"). */
+  carrier_name?: string | null;
 }
 
 type ColKey = "customer" | "courier" | "status" | "destination" | "payment" | "value" | "created" | "dispatched" | "edd" | "updated" | "location" | "attempts";
@@ -143,7 +146,7 @@ export function ShipmentsTable({
           </>
         );
       case "courier":
-        return s.courier?.name ?? "—";
+        return carrierLabel(s.carrier_name, s.courier?.name);
       case "status":
         return (
           <div className="flex flex-col items-start gap-1">
@@ -311,7 +314,7 @@ export function ShipmentsTable({
                   <StatusBadge status={s.current_status as NormalizedStatus} />
                 </div>
                 <p className="mt-1 truncate text-xs text-slate-500">
-                  {s.courier?.name ?? "—"} · {[s.ship_to_city, s.ship_to_country].filter(Boolean).join(", ")} · EDD {formatDate(s.edd, "UTC")}
+                  {carrierLabel(s.carrier_name, s.courier?.name)} · {[s.ship_to_city, s.ship_to_country].filter(Boolean).join(", ")} · EDD {formatDate(s.edd, "UTC")}
                 </p>
               </Link>
             </li>

@@ -10,7 +10,7 @@ import { STATUS_META } from "@/lib/status";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireUser } from "@/server/auth/session";
 import { getAppSettings } from "@/server/settings";
-import { filtersToParams, hasActiveFilters, listCountries, listCourierOptions, listShipments, listStates, PAGE_SIZES, parseShipmentFilters } from "@/server/shipments/queries";
+import { filtersToParams, hasActiveFilters, listCountries, listCarrierOptions, listCourierOptions, listShipments, listStates, PAGE_SIZES, parseShipmentFilters } from "@/server/shipments/queries";
 
 export const metadata: Metadata = { title: "Shipments" };
 
@@ -18,9 +18,10 @@ export default async function ShipmentsPage({ searchParams }: PageProps<"/shipme
   const user = await requireUser();
   const filters = parseShipmentFilters(await searchParams);
   const db = await supabaseServer();
-  const [{ rows, total }, couriers, settings, states, countries, demo] = await Promise.all([
+  const [{ rows, total }, couriers, carriers, settings, states, countries, demo] = await Promise.all([
     listShipments(filters),
     listCourierOptions(),
+    listCarrierOptions(),
     getAppSettings(),
     listStates(),
     listCountries(),
@@ -83,7 +84,7 @@ export default async function ShipmentsPage({ searchParams }: PageProps<"/shipme
             ))}
           </select>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
           <label className="text-xs text-slate-500">
             From
             <input type="date" name="from" defaultValue={filters.from} className={inputClasses} />
@@ -108,6 +109,17 @@ export default async function ShipmentsPage({ searchParams }: PageProps<"/shipme
               {countries.map((c) => (
                 <option key={c} value={c}>
                   {countryName(c)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs text-slate-500">
+            Carried by
+            <select name="carrier" defaultValue={filters.carrier ?? ""} className={inputClasses}>
+              <option value="">Any carrier</option>
+              {carriers.map((c) => (
+                <option key={c} value={c}>
+                  {c}
                 </option>
               ))}
             </select>

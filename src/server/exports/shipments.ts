@@ -1,5 +1,6 @@
 import { STATUS_META } from "@/lib/status";
 import type { NormalizedStatus } from "@/lib/couriers/types";
+import { carriedBy } from "@/lib/couriers/carrier";
 import type { Column, Table } from "./formats";
 
 export interface ExportShipment {
@@ -24,6 +25,7 @@ export interface ExportShipment {
   is_delayed: boolean;
   is_demo?: boolean;
   courier: { name: string } | null;
+  carrier_name?: string | null;
   items?: { sku: string; name: string; batch_no: string | null; qty: number }[];
 }
 
@@ -41,6 +43,7 @@ export function shipmentsTable(rows: ExportShipment[], tz: string, subtitle?: st
     { key: "order", label: "Order no.", value: (r) => r.order_no },
     { key: "invoice", label: "Invoice no.", value: (r) => r.invoice_no },
     { key: "courier", label: "Courier", value: (r) => r.courier?.name },
+    { key: "carrier", label: "Carried by", value: (r) => carriedBy(r.carrier_name, r.courier?.name) },
     { key: "status", label: "Status", value: (r) => STATUS_META[r.current_status as NormalizedStatus]?.label ?? r.current_status, width: 1.2 },
     { key: "delayed", label: "Delayed", value: (r) => (r.is_delayed ? "Yes" : "") , width: 0.6 },
     { key: "customer", label: "Customer", value: (r) => r.ship_to_name, width: 1.4 },

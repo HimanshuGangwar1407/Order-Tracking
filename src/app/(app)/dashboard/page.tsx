@@ -5,6 +5,7 @@ import { Card, EmptyState, PageHeader, StatusBadge, buttonClasses, inputClasses 
 import { CategoryBars, PerDayChart } from "@/components/dashboard/charts";
 import { RealtimeRefresh } from "@/components/realtime-refresh";
 import { NORMALIZED_STATUSES, type NormalizedStatus } from "@/lib/couriers/types";
+import { carriedBy, carrierLabel } from "@/lib/couriers/carrier";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { STATUS_META } from "@/lib/status";
@@ -56,8 +57,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     db.rpc("dashboard_kpis", { from_ts: p.fromTs, to_ts: p.toTs }),
     db.rpc("shipments_per_day", { from_ts: p.fromTs, to_ts: p.toTs, tz }),
     db.rpc("courier_performance", { from_ts: p.fromTs, to_ts: p.toTs, by_state: false }),
-    db.from("shipments").select("current_status").gte("shipment_date", p.fromTs).lt("shipment_date", p.toTs).limit(20000),
-    db.from("shipments").select("id, awb, order_no, current_status, shipment_date, ship_to_name, ship_to_city, courier:couriers(name)").order("shipment_date", { ascending: false }).limit(8),
+    db.from("shipments").select("current_status, carrier_name, courier:couriers(name)").gte("shipment_date", p.fromTs).lt("shipment_date", p.toTs).limit(20000),
+    db.from("shipments").select("id, awb, order_no, current_status, shipment_date, ship_to_name, ship_to_city, carrier_name, courier:couriers(name)").order("shipment_date", { ascending: false }).limit(8),
     db.from("exceptions").select("id, type, priority, opened_at, shipment:shipments(id, awb, order_no)").neq("status", "RESOLVED").order("opened_at", { ascending: false }).limit(8),
     db.from("shipments").select("id", { count: "exact", head: true }),
     // COD the couriers hold (delivered, not yet remitted), as of today: real shipments only.
@@ -87,7 +88,13 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   for (const s of statusRes.data ?? []) counts.set(s.current_status, (counts.get(s.current_status) ?? 0) + 1);
   const statusBars = NORMALIZED_STATUSES.filter((s) => counts.get(s)).map((s) => ({ name: STATUS_META[s].label, value: counts.get(s)!, tone: STATUS_META[s].tone, href: qs(s) }));
   const perf = perfRes.data ?? [];
-  const courierBars = perf.map((c) => ({ name: c.courier_name, value: Number(c.total), href: `/shipments?${new URLSearchParams({ courier: c.courier_id, from: p.from, to: p.to })}` })).sort((a, b) => b.value - a.value);
+  // Volume by who carries the parcel: a Delhivery parcel booked through Shipway counts for Delhivery.
+  const byCarrier = new Map<string, number>();
+  for (const s of statusRes.data ?? []) {
+    const c = carriedBy(s.carrier_name, s.courier?.name) ?? "No courier";
+    byCarrier.set(c, (byCarrier.get(c) ?? 0) + 1);
+  }
+  const courierBars = [...byCarrier].map(([name, value]) => ({ name, value, href: name === "No courier" ? undefined : `/shipments?${new URLSearchParams({ carrier: name, from: p.from, to: p.to })}` })).sort((a, b) => b.value - a.value);
   const onTimeBars = perf.filter((c) => Number(c.delivered_with_edd) > 0).map((c) => ({ name: c.courier_name, value: Math.round((Number(c.on_time) / Number(c.delivered_with_edd)) * 100) }));
   const overallOnTime = n("delivered_with_edd") ? Math.round((n("on_time_delivered") / n("delivered_with_edd")) * 100) : null;
   const nothingAtAll = (anyRes.count ?? 0) === 0;
@@ -156,8 +163,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
             <Card title="Status breakdown">
               <CategoryBars data={statusBars} ariaLabel="Shipments by current status" />
             </Card>
-            <Card title="Volume by courier">
-              <CategoryBars data={courierBars} ariaLabel="Shipments per courier" />
+            <Card title="Volume by carrier">
+              <CategoryBars data={courierBars} ariaLabel="Shipments per carrier" />
             </Card>
             <Card title={`On-time delivery${overallOnTime !== null ? `: ${overallOnTime}% overall` : ""}`}>
               {onTimeBars.length ? (
@@ -184,7 +191,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-slate-900">{s.awb ?? s.order_no}</p>
                         <p className="truncate text-xs text-slate-500">
-                          {s.courier?.name ?? "—"} · {[s.ship_to_name, s.ship_to_city].filter(Boolean).join(", ")} · {formatDateTime(s.shipment_date, tz)}
+                          {carrierLabel(s.carrier_name, s.courier?.name)} · {[s.ship_to_name, s.ship_to_city].filter(Boolean).join(", ")} · {formatDateTime(s.shipment_date, tz)}
                         </p>
                       </div>
                       <StatusBadge status={s.current_status as NormalizedStatus} />
