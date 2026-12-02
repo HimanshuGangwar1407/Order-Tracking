@@ -12,6 +12,9 @@ import { findUnchanged, upsertImported, type ImportedShipment } from "./record";
  *   default 90) in 7-day windows; progress is saved in couriers.settings.import_state so each
  *   15-minute run continues where the last one stopped (no function call runs too long).
  * - Ongoing: every run re-reads the last 3 days, so new orders and newly assigned AWBs arrive.
+ * - Re-sweep: every run also re-reads one older 7-day window, walking back over the last 45 days
+ *   (a full pass about every 1.5 hours). Shipway filters by order date, and orders often reach
+ *   Shipway days after they were placed (store sync, manual entry): without this they were missed.
  * - Orders carried by Delhivery or Ekart are tracked through that carrier's own API (when it's
  *   connected) and linked to Shipway as the aggregator; others are tracked through Shipway.
  */
@@ -21,12 +24,14 @@ const DAY = 86_400_000;
 const WINDOW_DAYS = 7;
 const RECENT_DAYS = 3;
 const MAX_PAGES_PER_WINDOW = 50;
+const SWEEP_DAYS = 45;
 
 export interface ImportState {
   backfill_target?: string; // oldest date to reach (yyyy-mm-dd)
   backfill_cursor?: string; // backfill has covered [cursor, today]
   backfill_page?: number; // next page inside the current backfill window
   backfill_done?: boolean;
+  sweep_cursor?: string; // the re-sweep reads the window ending here next
 }
 
 export interface ShipwayImportResult {
@@ -102,6 +107,18 @@ export function carrierCode(name: string | null | undefined): "delhivery" | "eka
   if (/delhivery/.test(n)) return "delhivery";
   if (/ekart/.test(n)) return "ekart";
   return null;
+}
+
+/**
+ * The next re-sweep window: 7 days ending at the cursor, walking back from the start of the
+ * recent window to SWEEP_DAYS ago, then starting again.
+ */
+export function sweepWindow(cursor: string | undefined, now: Date, days = SWEEP_DAYS): { from: string; to: string; next: string } {
+  const start = istDate(now, -RECENT_DAYS);
+  const oldest = istDate(now, -days);
+  const to = cursor && cursor > oldest && cursor <= start ? cursor : start;
+  const from = addDays(to, -WINDOW_DAYS) < oldest ? oldest : addDays(to, -WINDOW_DAYS);
+  return { from, to, next: from <= oldest ? start : from };
 }
 
 export async function importShipway(
@@ -185,7 +202,16 @@ export async function importShipway(
   try {
     // 1) Recent orders (new ones, newly assigned AWBs, status changes).
     await readWindow(istDate(now, -RECENT_DAYS), istDate(now, 1), 1);
-    // 2) Backfill, a window at a time, resumable.
+    // 2) Re-sweep one older window (orders that reached Shipway late, with an older order date).
+    if (opts.backfill !== false && !outOfTime()) {
+      const w = sweepWindow(state.sweep_cursor, now);
+      const r = await readWindow(w.from, w.to, 1);
+      if (r.complete) {
+        state.sweep_cursor = w.next;
+        await saveState();
+      }
+    }
+    // 3) Backfill, a window at a time, resumable.
     while (opts.backfill !== false && !state.backfill_done && !outOfTime()) {
       const cursor = state.backfill_cursor ?? istDate(now, -RECENT_DAYS);
       if (cursor <= target) {
