@@ -119,7 +119,7 @@ export function SendParcel({ addresses, products, receivers, canBook }: { addres
   const book = () =>
     start(async () => {
       if (!chosen) return;
-      const res = await bookAction(parcel(), chosen);
+      const res = await bookAction(parcel(), chosen, rates ? Math.min(...rates.rows.map((q) => q.amount)) : null);
       if (res.ok) {
         try {
           window.localStorage.setItem(LAST_COURIER, chosen.key);

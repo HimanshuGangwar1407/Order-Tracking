@@ -23,6 +23,7 @@ export type Database = {
           company_name: string
           company_phone: string | null
           company_website: string | null
+          default_gst_percent: number
           default_sla_days: number
           gstin: string | null
           id: boolean
@@ -30,6 +31,7 @@ export type Database = {
           logo_path: string | null
           no_scan_hours: number
           polling_interval_minutes: number
+          sales_can_see_costs: boolean
           support_email: string | null
           timezone: string
           updated_at: string
@@ -43,6 +45,7 @@ export type Database = {
           company_name?: string
           company_phone?: string | null
           company_website?: string | null
+          default_gst_percent?: number
           default_sla_days?: number
           gstin?: string | null
           id?: boolean
@@ -50,6 +53,7 @@ export type Database = {
           logo_path?: string | null
           no_scan_hours?: number
           polling_interval_minutes?: number
+          sales_can_see_costs?: boolean
           support_email?: string | null
           timezone?: string
           updated_at?: string
@@ -62,6 +66,7 @@ export type Database = {
           company_name?: string
           company_phone?: string | null
           company_website?: string | null
+          default_gst_percent?: number
           default_sla_days?: number
           gstin?: string | null
           id?: boolean
@@ -69,6 +74,7 @@ export type Database = {
           logo_path?: string | null
           no_scan_hours?: number
           polling_interval_minutes?: number
+          sales_can_see_costs?: boolean
           support_email?: string | null
           timezone?: string
           updated_at?: string
@@ -178,6 +184,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "remittances"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cod_records_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: true
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
           },
           {
             foreignKeyName: "cod_records_shipment_id_fkey"
@@ -402,10 +415,81 @@ export type Database = {
             foreignKeyName: "exceptions_shipment_id_fkey"
             columns: ["shipment_id"]
             isOneToOne: false
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
+          },
+          {
+            foreignKeyName: "exceptions_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
             referencedRelation: "shipments"
             referencedColumns: ["id"]
           },
         ]
+      }
+      external_sales: {
+        Row: {
+          category: string | null
+          city: string | null
+          cost: number | null
+          created_at: string
+          customer: string | null
+          gst_percent: number | null
+          id: string
+          order_no: string
+          payment_type: string | null
+          postal_code: string | null
+          product: string | null
+          qty: number
+          sale_date: string
+          sku: string
+          source_file: string | null
+          state: string | null
+          value: number
+          values_include_gst: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          category?: string | null
+          city?: string | null
+          cost?: number | null
+          created_at?: string
+          customer?: string | null
+          gst_percent?: number | null
+          id?: string
+          order_no: string
+          payment_type?: string | null
+          postal_code?: string | null
+          product?: string | null
+          qty?: number
+          sale_date: string
+          sku?: string
+          source_file?: string | null
+          state?: string | null
+          value: number
+          values_include_gst?: boolean
+        }
+        Update: {
+          category?: string | null
+          city?: string | null
+          cost?: number | null
+          created_at?: string
+          customer?: string | null
+          gst_percent?: number | null
+          id?: string
+          order_no?: string
+          payment_type?: string | null
+          postal_code?: string | null
+          product?: string | null
+          qty?: number
+          sale_date?: string
+          sku?: string
+          source_file?: string | null
+          state?: string | null
+          value?: number
+          values_include_gst?: boolean
+        }
+        Relationships: []
       }
       notification_outbox: {
         Row: {
@@ -464,6 +548,13 @@ export type Database = {
           subject?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "notification_outbox_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
+          },
           {
             foreignKeyName: "notification_outbox_shipment_id_fkey"
             columns: ["shipment_id"]
@@ -535,6 +626,37 @@ export type Database = {
         }
         Relationships: []
       }
+      other_costs: {
+        Row: {
+          amount: number
+          category: string
+          created_at: string
+          id: string
+          month: string
+          note: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          category: string
+          created_at?: string
+          id?: string
+          month: string
+          note?: string | null
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          category?: string
+          created_at?: string
+          id?: string
+          month?: string
+          note?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       pickup_addresses: {
         Row: {
           address1: string
@@ -598,29 +720,41 @@ export type Database = {
       }
       products: {
         Row: {
+          category: string | null
+          cost_price: number | null
           created_at: string
+          gst_percent: number | null
           id: string
           is_demo: boolean
           name: string
+          selling_price: number | null
           sku: string
           unit_value: number | null
           updated_at: string
         }
         ComputedFields: never
         Insert: {
+          category?: string | null
+          cost_price?: number | null
           created_at?: string
+          gst_percent?: number | null
           id?: string
           is_demo?: boolean
           name: string
+          selling_price?: number | null
           sku: string
           unit_value?: number | null
           updated_at?: string
         }
         Update: {
+          category?: string | null
+          cost_price?: number | null
           created_at?: string
+          gst_percent?: number | null
           id?: string
           is_demo?: boolean
           name?: string
+          selling_price?: number | null
           sku?: string
           unit_value?: number | null
           updated_at?: string
@@ -697,6 +831,13 @@ export type Database = {
           signature_path?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "proof_of_delivery_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: true
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
+          },
           {
             foreignKeyName: "proof_of_delivery_shipment_id_fkey"
             columns: ["shipment_id"]
@@ -852,6 +993,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "remittances"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "remittance_items_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
           },
           {
             foreignKeyName: "remittance_items_shipment_id_fkey"
@@ -1049,6 +1197,13 @@ export type Database = {
             foreignKeyName: "rto_records_shipment_id_fkey"
             columns: ["shipment_id"]
             isOneToOne: true
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
+          },
+          {
+            foreignKeyName: "rto_records_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: true
             referencedRelation: "shipments"
             referencedColumns: ["id"]
           },
@@ -1057,6 +1212,61 @@ export type Database = {
             columns: ["updated_by"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shipment_charges: {
+        Row: {
+          amount: number
+          basis: Database["public"]["Enums"]["charge_basis"]
+          created_at: string
+          id: string
+          kind: Database["public"]["Enums"]["charge_kind"]
+          raw: Json | null
+          reference: string | null
+          shipment_id: string
+          source: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          basis: Database["public"]["Enums"]["charge_basis"]
+          created_at?: string
+          id?: string
+          kind: Database["public"]["Enums"]["charge_kind"]
+          raw?: Json | null
+          reference?: string | null
+          shipment_id: string
+          source: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          basis?: Database["public"]["Enums"]["charge_basis"]
+          created_at?: string
+          id?: string
+          kind?: Database["public"]["Enums"]["charge_kind"]
+          raw?: Json | null
+          reference?: string | null
+          shipment_id?: string
+          source?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shipment_charges_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
+          },
+          {
+            foreignKeyName: "shipment_charges_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "shipments"
             referencedColumns: ["id"]
           },
         ]
@@ -1105,6 +1315,13 @@ export type Database = {
             foreignKeyName: "shipment_items_shipment_id_fkey"
             columns: ["shipment_id"]
             isOneToOne: false
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
+          },
+          {
+            foreignKeyName: "shipment_items_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
             referencedRelation: "shipments"
             referencedColumns: ["id"]
           },
@@ -1145,6 +1362,13 @@ export type Database = {
             foreignKeyName: "shipment_notes_shipment_id_fkey"
             columns: ["shipment_id"]
             isOneToOne: false
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
+          },
+          {
+            foreignKeyName: "shipment_notes_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
             referencedRelation: "shipments"
             referencedColumns: ["id"]
           },
@@ -1158,6 +1382,7 @@ export type Database = {
           awb: string | null
           booked_at: string | null
           booked_via_api: boolean
+          booking_cheapest_price: number | null
           booking_price: number | null
           booking_quote: Json | null
           boxes: number
@@ -1171,10 +1396,12 @@ export type Database = {
           current_status: Database["public"]["Enums"]["shipment_status"]
           current_status_at: string
           customer_id: string | null
+          customer_shipping_fee: number | null
           declared_value: number | null
           delivered_at: string | null
           dispatched_at: string | null
           edd: string | null
+          gst_percent: number | null
           height_cm: number | null
           id: string
           imported_at: string | null
@@ -1212,6 +1439,7 @@ export type Database = {
           shipment_date: string | null
           source: string
           updated_at: string
+          values_include_gst: boolean
           weight_kg: number | null
           width_cm: number | null
         }
@@ -1223,6 +1451,7 @@ export type Database = {
           awb?: string | null
           booked_at?: string | null
           booked_via_api?: boolean
+          booking_cheapest_price?: number | null
           booking_price?: number | null
           booking_quote?: Json | null
           boxes?: number
@@ -1236,10 +1465,12 @@ export type Database = {
           current_status?: Database["public"]["Enums"]["shipment_status"]
           current_status_at?: string
           customer_id?: string | null
+          customer_shipping_fee?: number | null
           declared_value?: number | null
           delivered_at?: string | null
           dispatched_at?: string | null
           edd?: string | null
+          gst_percent?: number | null
           height_cm?: number | null
           id?: string
           imported_at?: string | null
@@ -1277,6 +1508,7 @@ export type Database = {
           shipment_date?: never
           source?: string
           updated_at?: string
+          values_include_gst?: boolean
           weight_kg?: number | null
           width_cm?: number | null
         }
@@ -1287,6 +1519,7 @@ export type Database = {
           awb?: string | null
           booked_at?: string | null
           booked_via_api?: boolean
+          booking_cheapest_price?: number | null
           booking_price?: number | null
           booking_quote?: Json | null
           boxes?: number
@@ -1300,10 +1533,12 @@ export type Database = {
           current_status?: Database["public"]["Enums"]["shipment_status"]
           current_status_at?: string
           customer_id?: string | null
+          customer_shipping_fee?: number | null
           declared_value?: number | null
           delivered_at?: string | null
           dispatched_at?: string | null
           edd?: string | null
+          gst_percent?: number | null
           height_cm?: number | null
           id?: string
           imported_at?: string | null
@@ -1341,6 +1576,7 @@ export type Database = {
           shipment_date?: never
           source?: string
           updated_at?: string
+          values_include_gst?: boolean
           weight_kg?: number | null
           width_cm?: number | null
         }
@@ -1523,6 +1759,13 @@ export type Database = {
             foreignKeyName: "tracking_events_shipment_id_fkey"
             columns: ["shipment_id"]
             isOneToOne: false
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
+          },
+          {
+            foreignKeyName: "tracking_events_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
             referencedRelation: "shipments"
             referencedColumns: ["id"]
           },
@@ -1584,7 +1827,88 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      analytics_item_facts: {
+        Row: {
+          category: string | null
+          cost_known: boolean | null
+          item_id: string | null
+          line_cost: number | null
+          line_value: number | null
+          name: string | null
+          qty: number | null
+          shipment_id: string | null
+          sku: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "shipment_items_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
+          },
+          {
+            foreignKeyName: "shipment_items_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "shipments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      analytics_shipment_facts: {
+        Row: {
+          booking_cheapest_price: number | null
+          booking_price: number | null
+          carrier_name: string | null
+          city: string | null
+          cod_amount: number | null
+          cod_charge: number | null
+          cod_status: string | null
+          collected_at: string | null
+          cost_basis: string | null
+          courier_id: string | null
+          customer: string | null
+          customer_shipping_fee: number | null
+          day: string | null
+          freight: number | null
+          fuel: number | null
+          gst_on_charges: number | null
+          gst_percent: number | null
+          is_demo: boolean | null
+          month: string | null
+          order_value: number | null
+          other_charge: number | null
+          payer_id: string | null
+          payment_type: string | null
+          postal_code: string | null
+          product_cost: number | null
+          product_cost_known: boolean | null
+          remitted_amount: number | null
+          remitted_at: string | null
+          reverse_charge: number | null
+          rto_charge: number | null
+          rto_reason: string | null
+          shipment_id: string | null
+          state: string | null
+          status: string | null
+          units: number | null
+          values_include_gst: boolean | null
+          weight_discrepancy: number | null
+          weight_kg: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "shipments_courier_id_fkey"
+            columns: ["courier_id"]
+            isOneToOne: false
+            referencedRelation: "couriers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       cod_expected_on: {
@@ -1621,6 +1945,10 @@ export type Database = {
       }
       invoke_cron_route: { Args: { job: string }; Returns: number }
       is_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
+      refresh_analytics: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       region_breakdown: {
         Args: { from_ts: string; to_ts: string }
         Returns: {
@@ -1652,6 +1980,16 @@ export type Database = {
       }
     }
     Enums: {
+      charge_basis: "ACTUAL" | "QUOTED" | "ESTIMATED"
+      charge_kind:
+        | "FREIGHT"
+        | "COD"
+        | "FUEL"
+        | "GST"
+        | "WEIGHT_DISCREPANCY"
+        | "RTO"
+        | "REVERSE"
+        | "OTHER"
       cod_status: "PENDING" | "COLLECTED" | "REMITTED" | "DISPUTED"
       event_source: "WEBHOOK" | "POLL" | "MANUAL" | "IMPORT" | "SEED"
       exception_priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL"
@@ -1816,6 +2154,17 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
+      charge_basis: ["ACTUAL", "QUOTED", "ESTIMATED"],
+      charge_kind: [
+        "FREIGHT",
+        "COD",
+        "FUEL",
+        "GST",
+        "WEIGHT_DISCREPANCY",
+        "RTO",
+        "REVERSE",
+        "OTHER",
+      ],
       cod_status: ["PENDING", "COLLECTED", "REMITTED", "DISPUTED"],
       event_source: ["WEBHOOK", "POLL", "MANUAL", "IMPORT", "SEED"],
       exception_priority: ["LOW", "MEDIUM", "HIGH", "CRITICAL"],

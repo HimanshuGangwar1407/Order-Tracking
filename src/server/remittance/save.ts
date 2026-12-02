@@ -116,6 +116,12 @@ export async function saveRemittances(db: Db, courierId: string, list: ParsedRem
       }
       const remitted = r.status === "REMITTED";
       const remittedAt = r.remittedOn ? istNoon(r.remittedOn) : now;
+      // Per-AWB deductions are what the courier actually charged for that shipment.
+      const chargeLines = matched.flatMap(({ item, shipment }) => remittanceChargeLines(shipment.id, item, r.ref));
+      for (let i = 0; i < chargeLines.length; i += 500) {
+        const { error: ce } = await db.from("shipment_charges").upsert(chargeLines.slice(i, i + 500), { onConflict: "shipment_id,kind,basis,source" });
+        if (ce) out.errors.push(`Charges of remittance ${r.ref}: ${ce.message}`);
+      }
       for (const { item, shipment } of matched) {
         const cod = cods.get(shipment.id);
         if (cod?.remittance_id && cod.remittance_id !== saved.id) {
@@ -183,4 +189,17 @@ export async function redateExpected(db: Db, opts: { courierId?: string } = {}):
     if (!data || data.length < 1000) break;
   }
   return changed;
+}
+
+/** A remittance line's per-AWB deductions → ACTUAL charge lines (pure: unit-tested). */
+export function remittanceChargeLines(shipmentId: string, item: ParsedRemittance["items"][number], ref: string) {
+  const c = item.charges;
+  if (!c) return [];
+  const kinds: [Database["public"]["Enums"]["charge_kind"], number][] = [
+    ["FREIGHT", c.freight],
+    ["COD", c.codCharges],
+    ["RTO", c.rtoCharges],
+    ["OTHER", c.other],
+  ];
+  return kinds.filter(([, v]) => v > 0).map(([kind, amount]) => ({ shipment_id: shipmentId, kind, basis: "ACTUAL" as const, amount, source: "remittance", reference: `remittance ${ref}` }));
 }

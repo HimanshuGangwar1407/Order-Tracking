@@ -20,9 +20,9 @@ const RUN = randomBytes(4).toString("hex");
 const PASSWORD = `Pages-${randomBytes(12).toString("base64url")}`;
 
 /** Pages every signed-in user can open. */
-const ALL_PAGES = ["/dashboard", "/shipments", "/track", "/exceptions", "/trace", "/cod-remittance", "/cod-remittance?tab=remittances", "/cod-remittance?tab=pending", "/cod-remittance?tab=reconciliation", "/cod-returns", "/reports", "/send"];
+const ALL_PAGES = ["/dashboard", "/shipments", "/track", "/exceptions", "/trace", "/cod-remittance", "/cod-remittance?tab=remittances", "/cod-remittance?tab=pending", "/cod-remittance?tab=reconciliation", "/cod-returns", "/reports", "/send", "/analytics", "/analytics?tab=sales", "/analytics?tab=shipping", "/analytics?tab=returns", "/analytics?tab=profit", "/analytics?tab=cashflow"];
 /** Admin-only pages (Management is redirected to /dashboard). */
-const ADMIN_PAGES = ["/send/bulk", "/settings/pickup-addresses", "/shipments/new", "/cod-remittance/upload", "/cod-remittance/bank", "/couriers", "/notifications", "/settings", "/users"];
+const ADMIN_PAGES = ["/send/bulk", "/settings/pickup-addresses", "/settings/products", "/settings/costs", "/analytics/import", "/shipments/new", "/cod-remittance/upload", "/cod-remittance/bank", "/couriers", "/notifications", "/settings", "/users"];
 /** Management can read these too. */
 const AUDIT_PAGES = ["/audit"];
 
@@ -33,12 +33,15 @@ const DOWNLOADS: [string, RegExp][] = [
   ["/api/exports/report?type=sla&format=xlsx&from=2026-09-01&to=2026-12-31", /spreadsheetml/],
   ["/api/exports/report?type=cod&format=pdf&from=2026-09-01&to=2026-12-31", /application\/pdf/],
   ["/api/exports/report?type=courier&format=csv", /text\/csv/],
+  ["/api/exports/report?type=analytics_monthly&format=pdf&from=2026-04-01&to=2026-12-31", /application\/pdf/],
+  ["/api/exports/analytics?view=monthly&format=xlsx", /spreadsheetml/],
+  ["/api/exports/analytics?view=products&format=pdf", /application\/pdf/],
   ["/api/exports/report?type=cod_remittances&format=xlsx&from=2026-09-01&to=2026-12-31", /spreadsheetml/],
   ["/api/exports/report?type=cod&format=csv&from=2026-09-01&to=2026-12-31", /text\/csv/],
 ];
 
 const PLACEHOLDER = /coming soon|\bPhase \d\b|Your Company|lorem ipsum/i;
-const ERROR_PAGE = /Application error|Internal Server Error|This page could not be found|Unhandled Runtime Error/i;
+const ERROR_PAGE = /Application error|Internal Server Error|This page could not be found|Unhandled Runtime Error|This page couldn.t be loaded/i;
 
 let failures = 0;
 const ok = (cond: unknown, label: string) => {

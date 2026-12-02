@@ -80,6 +80,8 @@ async function main() {
   await insert("remittances", data.remittances);
   await insert("cod_records", data.cod);
   await insert("remittance_items", data.remittanceItems);
+  await insert("shipment_charges", data.charges, 500);
+  await db.rpc("refresh_analytics"); // Analytics reads pre-computed fact tables
   await insert("rto_records", data.rto);
   await insert("exceptions", data.exceptions);
   await insert("exception_notes", data.exceptionNotes);

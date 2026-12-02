@@ -24,6 +24,9 @@ const MATRIX = {
   "users.manage": ["admin"],
   "audit.read": ["admin", "management"],
   "reports.read": ["admin", "dispatch", "sales", "management"],
+  // Analytics: Sales sees sales figures only, unless Settings allows costs (see canSeeCosts).
+  "analytics.read": ["admin", "management", "sales"],
+  "analytics.costs": ["admin", "management"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof MATRIX;

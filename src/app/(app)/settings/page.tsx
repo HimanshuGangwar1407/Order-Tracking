@@ -5,18 +5,19 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { requirePagePermission } from "@/server/auth/session";
 import { getAppSettings } from "@/server/settings";
 import Link from "next/link";
-import { CompanyForm, DemoDataCard, LogoForm, SlaRules, TrackingForm } from "./settings-forms";
+import { AnalyticsSettingsForm, CompanyForm, DemoDataCard, LogoForm, SlaRules, TrackingForm } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   await requirePagePermission("settings.manage");
   const db = await supabaseServer();
-  const [settings, rules, couriers, demo] = await Promise.all([
+  const [settings, rules, couriers, demo, analytics] = await Promise.all([
     getAppSettings(),
     db.from("sla_rules").select("id, courier_id, country, state, max_transit_days, courier:couriers(name)").order("created_at"),
     db.from("couriers").select("id, name").order("name"),
     db.from("shipments").select("id", { count: "exact", head: true }).eq("is_demo", true),
+    db.from("app_settings").select("default_gst_percent, sales_can_see_costs").maybeSingle(),
   ]);
   const timezones = Intl.supportedValuesOf("timeZone");
 
@@ -42,6 +43,20 @@ export default async function SettingsPage() {
 
           <Card title="Tracking">
             <TrackingForm settings={settings} timezones={timezones} />
+          </Card>
+
+          <Card title="Analytics">
+            <AnalyticsSettingsForm defaultGst={Number(analytics.data?.default_gst_percent ?? 18)} salesCanSeeCosts={Boolean(analytics.data?.sales_can_see_costs)} />
+            <p className="mt-4 border-t border-slate-100 pt-3 text-sm">
+              <Link href="/settings/products" className="text-brand underline">
+                Products
+              </Link>{" "}
+              <span className="text-slate-600">: cost price, selling price, category, GST rate.</span>{" "}
+              <Link href="/settings/costs" className="text-brand underline">
+                Costs
+              </Link>{" "}
+              <span className="text-slate-600">: other monthly costs (packaging, staff, marketing).</span>
+            </p>
           </Card>
 
           <Card title="Send a Parcel">

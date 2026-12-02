@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import clsx from "clsx";
 import {
   AlertTriangle,
+  ChartColumn,
   Bell,
   ClipboardList,
   IndianRupee,
@@ -36,6 +37,7 @@ const ICONS: Record<NavItem["icon"], typeof Package> = {
   cod: IndianRupee,
   returns: Undo2,
   couriers: Truck,
+  analytics: ChartColumn,
   reports: FileBarChart,
   notifications: Bell,
   settings: Settings,

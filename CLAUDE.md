@@ -260,3 +260,21 @@ Notes:
   warehouse id, Delhivery warehouse name, Ekart alias (Ekart also needs GSTIN + category of goods).
 - No courier documents wallet balance, insurance or (Ekart) pickup scheduling.
 - Run server modules from scripts with `NODE_OPTIONS=--conditions=react-server` (they import `server-only`).
+
+## Analytics (branch `feature/analytics`, 2026-12-02)
+- `/analytics` (tabs: overview, sales, shipping, returns, profit, cash flow), `/analytics/import` (courier charges
+  report + sales from another system), `/settings/products` (cost / selling price, category, GST %, CSV upload),
+  `/settings/costs` (other monthly costs). Code: `src/server/analytics/` (metrics = pure calculations + FORMULAS,
+  load, tables, filters, estimate, charges-report, imports).
+- Fact tables: materialised views `analytics_shipment_facts` / `analytics_item_facts` (no RLS: read only with the
+  service role after a permission check), refreshed by pg_cron `refresh-analytics` (*/30) and after uploads
+  (`refresh_analytics()`).
+- Costs per shipment: `shipment_charges` (kind × basis ACTUAL / QUOTED / ESTIMATED × source). Best basis per kind
+  wins. ACTUAL = courier charges report or per-AWB remittance deductions; QUOTED = Send a Parcel booking;
+  ESTIMATED = today's courier rate API (or rate card), filled by "Estimate missing shipping costs". No courier
+  documents an API for actual charges, invoices or weight discrepancy.
+- Permissions: `analytics.read` (admin, management, sales), `analytics.costs` (admin, management; Sales only when
+  `app_settings.sales_can_see_costs`). Cost columns are removed server-side for others. The
+  `analytics_monthly` report is `restricted: "analytics"` (export route checks costs access).
+- Shipway's `shipping_cost` in getorders is the fee the customer paid (stored in `customer_shipping_fee`), not our
+  courier cost.

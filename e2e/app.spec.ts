@@ -345,6 +345,31 @@ test.describe("Admin", () => {
     expect(count).toBe(0);
   });
 
+  test("analytics: cards with comparison and formulas, tabs, export, month drill-down", async ({ page }) => {
+    await page.goto("/analytics?preset=fy", { waitUntil: "networkidle" });
+    await expect(page.getByRole("heading", { name: "Analytics", exact: true })).toBeVisible();
+    // Card labels are followed by the "i" formula marker.
+    const cardLabel = (label: string) => page.locator("p", { hasText: new RegExp("^" + label + "i?$") });
+    for (const label of ["Booked sales", "Shipping spend", "Net profit", "ROI"]) await expect(cardLabel(label).first()).toBeVisible();
+    await expect(page.getByLabel(/How it's calculated: Net profit ÷ total costs/)).toHaveCount(1); // ROI formula on hover
+    for (const tab of ["Sales", "Shipping costs", "Returns (RTO)", "Profit & ROI", "Cash flow"]) {
+      await page.getByRole("link", { name: tab, exact: true }).click();
+      await expect(page).toHaveURL(/tab=/);
+      await expect(page.getByText(/Application error|Internal Server Error|This page couldn.t be loaded/)).toHaveCount(0);
+    }
+    const res = await page.request.get("/api/exports/analytics?view=monthly&format=csv&preset=fy");
+    expect(res.status()).toBe(200);
+    expect(await res.text()).toContain("Net profit");
+    // Drill-down: a month in the monthly table opens that month's shipments.
+    await page.goto("/analytics?preset=fy", { waitUntil: "networkidle" });
+    const monthLink = page.locator("table a[href*='/shipments?']").first();
+    if (await monthLink.count()) {
+      await monthLink.click();
+      await expect(page).toHaveURL(/\/shipments\?.*from=\d{4}-\d{2}-\d{2}.*to=/);
+      await expect(page.getByRole("heading", { name: "Shipments", exact: true })).toBeVisible();
+    }
+  });
+
   test("settings save", async ({ page }) => {
     await page.goto("/settings");
     await page.getByRole("button", { name: "Save tracking settings" }).click();
@@ -403,6 +428,34 @@ test.describe("Management (view only)", () => {
     await expect(page.getByRole("heading", { name: "Send a Parcel" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Book many parcels from a CSV" })).toHaveCount(0);
     for (const path of ["/send/bulk", "/settings/pickup-addresses"]) {
+      await page.goto(path);
+      await expect(page, path).toHaveURL(/\/dashboard/);
+    }
+  });
+});
+
+test.describe("Sales (no costs)", () => {
+  test.beforeEach(async ({ page }) => {
+    const i = info();
+    await signIn(page, i.sales.email, i.password);
+  });
+
+  test("sees sales analytics but no costs, profit or ROI", async ({ page }) => {
+    await page.goto("/analytics?preset=fy", { waitUntil: "networkidle" });
+    const cardLabel = (label: string) => page.locator("p", { hasText: new RegExp("^" + label + "i?$") });
+    await expect(cardLabel("Booked sales").first()).toBeVisible();
+    for (const hidden of ["Shipping spend", "Net profit", "ROI", "Margin", "Shipping % of sales"]) await expect(cardLabel(hidden)).toHaveCount(0);
+    expect(await page.content()).not.toMatch(/Gross profit|Net profit|Shipping spend/);
+    await expect(page.getByRole("link", { name: "Profit & ROI" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Shipping costs" })).toHaveCount(0);
+    await page.goto("/analytics?tab=profit", { waitUntil: "networkidle" });
+    expect(await page.content()).not.toMatch(/Net profit|Gross profit/); // falls back to the overview, without costs
+    const csv = await (await page.request.get("/api/exports/analytics?view=couriers&format=csv&preset=fy")).text();
+    expect(csv).toContain("Booked sales");
+    expect(csv).not.toContain("Shipping spend");
+    expect(csv).not.toContain("Net profit");
+    expect((await page.request.get("/api/exports/report?type=analytics_monthly&format=csv")).status()).toBe(403);
+    for (const path of ["/settings/products", "/settings/costs", "/analytics/import"]) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/dashboard/);
     }

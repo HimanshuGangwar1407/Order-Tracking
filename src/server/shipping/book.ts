@@ -144,7 +144,7 @@ const orderNoFor = (now = new Date()) => `SP-${new Intl.DateTimeFormat("en-CA", 
  * Save the parcel as a shipment and book it with the chosen courier through its live API (a real
  * booking). A failed booking deletes the saved shipment again, so nothing half-done is left behind.
  */
-export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRow, ctx: { userId: string; companyName: string }): Promise<BookOutcome> {
+export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRow, ctx: { userId: string; companyName: string; cheapestAmount?: number | null }): Promise<BookOutcome> {
   const [{ data: a }, { data: courier }] = await Promise.all([
     system.from("pickup_addresses").select("id, name, contact_name, phone, email, address1, address2, city, state, postal_code, gstin, registrations, is_active").eq("id", parcel.pickup_address_id).maybeSingle(),
     system.from("couriers").select("id, name, adapter_key, settings, is_enabled").eq("id", quote.courierId).maybeSingle(),
@@ -191,6 +191,7 @@ export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRo
       boxes: parcel.boxes,
       is_fragile: parcel.fragile,
       booking_price: quote.amount,
+      booking_cheapest_price: ctx.cheapestAmount ?? null,
       booking_quote: { ...quote, chargeableKg: kg, volumetricKg: volumetricKg({ deadKg: parcel.dead_kg, lengthCm: parcel.length_cm, widthCm: parcel.width_cm, heightCm: parcel.height_cm, boxes: parcel.boxes }) } as unknown as Json,
       source: "manual",
     })
@@ -212,6 +213,9 @@ export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRo
   const warning = res.warning;
   // Tracked from now on (bookShipment set next_poll_at).
   await system.from("shipments").update({ booked_at: now.toISOString() }).eq("id", shipment.id);
+  // The quote's breakdown is this shipment's cost until actual charges arrive (charges report / remittance).
+  const lines = quoteChargeLines(shipment.id, quote);
+  if (lines.length) await system.from("shipment_charges").upsert(lines, { onConflict: "shipment_id,kind,basis,source" });
 
   // Remember the receiver and the products for next time.
   if (parcel.save_receiver) {
@@ -228,4 +232,33 @@ export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRo
     else await system.from("products").insert({ sku: i.sku, name: i.name, unit_value: i.unit_value });
   }
   return { ok: true, message: `Booked with ${courier.name}: AWB ${awb}`, shipmentId: shipment.id, awb, labelStored, warning };
+}
+
+/**
+ * Quote breakdown → QUOTED charge lines (pure: unit-tested). Without a breakdown the whole
+ * amount counts as freight.
+ */
+export function quoteChargeLines(shipmentId: string, quote: Pick<QuoteRow, "amount" | "breakdown" | "courierName" | "service" | "source">) {
+  const b = quote.breakdown ?? {};
+  const parts: [Database["public"]["Enums"]["charge_kind"], number | undefined][] = [
+    ["FREIGHT", b.freight],
+    ["COD", b.cod],
+    ["FUEL", b.fuel],
+    ["GST", b.tax],
+    ["OTHER", b.other],
+  ];
+  const known = parts.filter(([, v]) => typeof v === "number" && v > 0) as [Database["public"]["Enums"]["charge_kind"], number][];
+  const covered = Math.round(known.reduce((n, [, v]) => n + v, 0) * 100) / 100;
+  const rest = Math.round((quote.amount - covered) * 100) / 100;
+  if (!known.length) known.push(["FREIGHT", quote.amount]);
+  else if (rest > 0.5) known.push(["OTHER", rest + (known.find(([k]) => k === "OTHER")?.[1] ?? 0)]);
+  const merged = new Map(known.map(([k, v]) => [k, v]));
+  return [...merged].map(([kind, amount]) => ({
+    shipment_id: shipmentId,
+    kind,
+    basis: quote.source === "rate_card" ? ("ESTIMATED" as const) : ("QUOTED" as const),
+    amount: Math.round(amount * 100) / 100,
+    source: quote.source === "rate_card" ? "rate_card" : "booking",
+    reference: `${quote.courierName} · ${quote.service}`,
+  }));
 }

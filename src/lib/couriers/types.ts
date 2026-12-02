@@ -171,6 +171,8 @@ export interface RateQuote {
   /** What booking needs to pick this exact service, e.g. Shipway carrier_id or Ekart service. */
   bookingOptions?: Record<string, unknown>;
   notes?: string[];
+  /** What a return (RTO) would cost on top, when the courier says (Shipway rto_charge, Ekart RTO freight). */
+  rtoAmount?: number | null;
 }
 
 /** PIN serviceability for delivery (and pickup, where the courier says). */

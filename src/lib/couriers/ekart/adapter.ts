@@ -403,6 +403,7 @@ export function ekartRatesToQuotes(rows: EkartRateRow[], serviceType: "SURFACE" 
         breakdown: { freight: num(c.forwardFreight), fuel: num(c.forwardFuelSurcharge), cod: num(c.codCharges), tax: num(c.deliveredTotalTax) },
         includesTax: true,
         bookingOptions: { service: serviceType },
+        rtoAmount: r.rtoDeliveredCharges ? num(r.rtoDeliveredCharges.rtoFreight) + num(r.rtoDeliveredCharges.rtoFuelSurcharge) : null,
         notes: [],
       };
     });
