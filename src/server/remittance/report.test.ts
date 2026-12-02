@@ -151,3 +151,18 @@ R1,  x 9 ,50
     expect(r.warnings[0]).toMatch(/appears more than once/);
   });
 });
+
+describe("per-AWB deductions become the shipment's actual charges", () => {
+  it("per-row freight / COD charges are kept per shipment (not when totals repeat)", async () => {
+    const { remittanceChargeLines } = await import("./save");
+    const p = parseRemittanceReport(PER_SHIPMENT, guessRemittanceMapping(PER_SHIPMENT[0]!));
+    const item = p.remittances.find((r) => r.ref === "CRF1001")!.items[0]!;
+    expect(item.charges).toEqual({ freight: 60, codCharges: 10, rtoCharges: 0, other: 0 });
+    expect(remittanceChargeLines("s1", item, "CRF1001")).toEqual([
+      { shipment_id: "s1", kind: "FREIGHT", basis: "ACTUAL", amount: 60, source: "remittance", reference: "remittance CRF1001" },
+      { shipment_id: "s1", kind: "COD", basis: "ACTUAL", amount: 10, source: "remittance", reference: "remittance CRF1001" },
+    ]);
+    const repeated = parseRemittanceReport(PER_SHIPMENT, { ...guessRemittanceMapping(PER_SHIPMENT[0]!), totals_repeated: true });
+    expect(repeated.remittances[0]!.items[0]!.charges).toBeNull();
+  });
+});

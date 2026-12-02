@@ -131,6 +131,8 @@ export interface ParsedRemittanceItem {
   orderNo: string | null;
   codAmount: number | null;
   deliveredOn: string | null; // yyyy-mm-dd
+  /** Per-shipment deductions, when the report lists them per row (not remittance totals). */
+  charges?: { freight: number; codCharges: number; rtoCharges: number; other: number } | null;
   raw: Record<string, string>;
 }
 
@@ -224,7 +226,9 @@ export function parseRemittanceReport(table: string[][], mapping: RemittanceMapp
       }
       // Without a COD-per-shipment column, a per-row gross amount is that shipment's COD.
       const cod = mapping.cod_amount ? money(get(row, "cod_amount")) : !repeated ? money(get(row, "gross_amount")) : null;
-      g.items.set(awb.toUpperCase(), { awb, orderNo: get(row, "order_no") || null, codAmount: cod, deliveredOn: ymd(get(row, "delivered_on")), raw: rawRow });
+      const rowCharge = (f: RemittanceField) => Math.abs(money(get(row, f)) ?? 0);
+      const charges = !repeated && (mapping.freight || mapping.cod_charges || mapping.rto_charges || mapping.other_deductions) ? { freight: rowCharge("freight"), codCharges: rowCharge("cod_charges"), rtoCharges: rowCharge("rto_charges"), other: rowCharge("other_deductions") } : null;
+      g.items.set(awb.toUpperCase(), { awb, orderNo: get(row, "order_no") || null, codAmount: cod, deliveredOn: ymd(get(row, "delivered_on")), charges, raw: rawRow });
     }
   });
 

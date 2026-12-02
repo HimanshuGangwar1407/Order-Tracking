@@ -451,6 +451,7 @@ export function shipwayRatesToQuotes(rows: { carrier_id: string; courier_name: s
         chargedWeightKg: r.charged_weight ?? null,
         zone: r.zone === null || r.zone === undefined ? null : String(r.zone),
         bookingOptions: { carrier_id: r.carrier_id },
+        rtoAmount: r.rto_charge ?? null,
         // includesTax null already shows "GST not stated" next to the price.
         notes: r.rto_charge ? [`RTO charge if returned: ₹${r.rto_charge}`] : [],
       };

@@ -73,3 +73,15 @@ describe("parcel form validation", () => {
     expect(parcelSchema.safeParse({ ...base, receiver: { ...base.receiver, postal_code: "1100" } }).error?.issues[0]?.message).toBe("Enter a 6-digit PIN code");
   });
 });
+
+describe("quote → charge lines", () => {
+  it("splits the quote into freight / COD / fuel / GST; the rest is other", async () => {
+    const { quoteChargeLines } = await import("./book");
+    const lines = quoteChargeLines("s1", { amount: 126.93, breakdown: { freight: 97, tax: 19.36, other: 10.57 }, courierName: "Delhivery", service: "Delhivery Surface", source: "live" });
+    expect(lines.map((l) => [l.kind, l.amount, l.basis, l.source])).toEqual([["FREIGHT", 97, "QUOTED", "booking"], ["GST", 19.36, "QUOTED", "booking"], ["OTHER", 10.57, "QUOTED", "booking"]]);
+    expect(quoteChargeLines("s1", { amount: 110, breakdown: { freight: 87.5, cod: 22.5 }, courierName: "Shipway", service: "Ekart", source: "live" }).map((l) => l.kind)).toEqual(["FREIGHT", "COD"]);
+    expect(quoteChargeLines("s1", { amount: 50, breakdown: {}, courierName: "X", service: "Y", source: "rate_card" })).toEqual([expect.objectContaining({ kind: "FREIGHT", amount: 50, basis: "ESTIMATED", source: "rate_card" })]);
+    // Breakdown short of the total: the difference is kept as "other".
+    expect(quoteChargeLines("s1", { amount: 120, breakdown: { freight: 100 }, courierName: "X", service: "Y", source: "live" }).find((l) => l.kind === "OTHER")!.amount).toBe(20);
+  });
+});

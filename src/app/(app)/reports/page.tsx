@@ -5,8 +5,10 @@ import { Download } from "lucide-react";
 import { Card, EmptyState, PageHeader, buttonClasses, inputClasses } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
 import { can } from "@/lib/permissions";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requirePagePermission } from "@/server/auth/session";
+import { canSeeCosts } from "@/server/analytics/load";
 import { getProviders } from "@/server/notify/providers";
 import { findReport, parseRange, REPORTS } from "@/server/reports/reports";
 import { getAppSettings } from "@/server/settings";
@@ -20,10 +22,13 @@ const PREVIEW = 100;
 export default async function ReportsPage({ searchParams }: PageProps<"/reports">) {
   const user = await requirePagePermission("reports.read");
   const sp = await searchParams;
-  const report = findReport(typeof sp.type === "string" ? sp.type : "") ?? REPORTS[0]!;
+  const { data: appRow } = await supabaseAdmin().from("app_settings").select("sales_can_see_costs").maybeSingle();
+  const costsOk = canSeeCosts(user.role, appRow?.sales_can_see_costs ?? false);
+  const visible = REPORTS.filter((r) => r.restricted !== "analytics" || costsOk);
+  const report = visible.find((r) => r.key === (typeof sp.type === "string" ? sp.type : "")) ?? visible[0]!;
   const range = parseRange(sp);
   const settings = await getAppSettings();
-  const db = await supabaseServer();
+  const db = report.restricted === "analytics" ? supabaseAdmin() : await supabaseServer();
   const [{ table, summary }, { data: schedules }] = await Promise.all([
     report.build(db, range, settings.timezone),
     db.from("report_schedules").select("*").order("created_at"),
@@ -45,7 +50,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
 
       <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <nav className="flex gap-1 overflow-x-auto lg:flex-col" aria-label="Reports">
-          {REPORTS.map((r) => (
+          {visible.map((r) => (
             <Link
               key={r.key}
               href={`/reports?${new URLSearchParams({ type: r.key, from: range.from, to: range.to })}`}

@@ -26,7 +26,7 @@ export default async function globalTeardown() {
       await db.auth.admin.deleteUser(u.id);
     }
   }
-  for (const u of [info.admin, info.management]) {
+  for (const u of [info.admin, info.management, info.sales].filter(Boolean)) {
     await db.from("audit_log").delete().eq("actor_id", u.id);
     await db.auth.admin.deleteUser(u.id);
   }

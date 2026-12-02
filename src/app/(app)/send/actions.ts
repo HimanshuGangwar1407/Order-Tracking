@@ -97,7 +97,7 @@ const quoteSchema = z.object({
   badges: z.array(z.enum(["cheapest", "fastest"])).default([]),
 });
 
-export async function bookAction(parcelInput: unknown, quoteInput: unknown): Promise<BookOutcome> {
+export async function bookAction(parcelInput: unknown, quoteInput: unknown, cheapestAmount?: number | null): Promise<BookOutcome> {
   const user = await booker();
   if (!user) return { ok: false, message: NO_BOOKING };
   const parcel = parcelSchema.safeParse(parcelInput);
@@ -106,7 +106,8 @@ export async function bookAction(parcelInput: unknown, quoteInput: unknown): Pro
   if (!quote.success) return { ok: false, message: "That quote is no longer valid: get rates again." };
   const system = supabaseAdmin();
   const settings = await getAppSettings();
-  const res = await bookParcel(system, parcel.data, quote.data as QuoteRow, { userId: user.id, companyName: settings.companyName });
+  const cheapest = typeof cheapestAmount === "number" && cheapestAmount >= 0 && cheapestAmount <= quote.data.amount ? cheapestAmount : null;
+  const res = await bookParcel(system, parcel.data, quote.data as QuoteRow, { userId: user.id, companyName: settings.companyName, cheapestAmount: cheapest });
   await audit(system, {
     actorId: user.id,
     action: res.ok ? "shipment.book" : "shipment.book_failed",

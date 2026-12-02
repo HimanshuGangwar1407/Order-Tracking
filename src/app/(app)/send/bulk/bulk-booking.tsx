@@ -13,6 +13,7 @@ interface Row {
   parcel: Record<string, unknown>;
   error: string | null;
   quote?: QuoteRow | null;
+  cheapest?: number | null;
   quoteError?: string;
   booked?: { shipmentId: string; awb: string | null } | null;
   bookError?: string;
@@ -60,7 +61,7 @@ export function BulkBooking({ addresses, couriers, template }: { addresses: { id
         setProgress(`Getting rates ${i + 1} of ${next.length}…`);
         const p = r.parcel;
         const res = await getRatesAction({ pickup_address_id: pickup, dest_pin: receiver(p).postal_code, dead_kg: p.dead_kg, length_cm: p.length_cm, width_cm: p.width_cm, height_cm: p.height_cm, boxes: p.boxes, payment_type: p.payment_type, cod_amount: p.cod_amount, declared_value: p.declared_value });
-        next[i] = res.ok && res.result ? { ...r, quote: chooseQuote(res.result.rows, rule, preferred), quoteError: res.result.rows.length ? undefined : "No courier serves this parcel" } : { ...r, quote: null, quoteError: res.message ?? "Rates failed" };
+        next[i] = res.ok && res.result ? { ...r, quote: chooseQuote(res.result.rows, rule, preferred), cheapest: res.result.rows.length ? Math.min(...res.result.rows.map((q) => q.amount)) : null, quoteError: res.result.rows.length ? undefined : "No courier serves this parcel" } : { ...r, quote: null, quoteError: res.message ?? "Rates failed" };
         setRows([...next]);
       }
       setProgress(null);
@@ -74,7 +75,7 @@ export function BulkBooking({ addresses, couriers, template }: { addresses: { id
         const r = next[i]!;
         if (!r.quote || r.booked || r.error) continue;
         setProgress(`Booking ${i + 1} of ${next.length}…`);
-        const res = await bookAction({ ...r.parcel, pickup_address_id: pickup }, r.quote);
+        const res = await bookAction({ ...r.parcel, pickup_address_id: pickup }, r.quote, r.cheapest ?? null);
         next[i] = res.ok ? { ...r, booked: { shipmentId: res.shipmentId!, awb: res.awb ?? null }, bookError: undefined } : { ...r, bookError: res.message };
         setRows([...next]);
       }

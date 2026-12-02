@@ -200,6 +200,7 @@ export const rateV3ResponseSchema = z.array(
     forwardDeliveredCharges: z
       .looseObject({ forwardFreight: money, forwardFuelSurcharge: money, codCharges: money, deliveredTotalTax: money, totalForwardDeliveredEstimate: money })
       .nullish(),
+    rtoDeliveredCharges: z.looseObject({ rtoFreight: money, rtoFuelSurcharge: money }).nullish(),
   }),
 );
 

@@ -152,7 +152,8 @@ export function applyFilters<Q>(query: Q, f: ShipmentFilters, ids: string[]): Q 
     }
   }
   if (f.statuses.length) q = q.in("current_status", f.statuses);
-  if (f.courierId) q = q.eq("courier_id", f.courierId);
+  // The courier that carries it, or the aggregator it was booked through (same rule as Analytics).
+  if (f.courierId) q = q.or(`courier_id.eq.${f.courierId},aggregator_courier_id.eq.${f.courierId}`);
   if (f.delayedOnly) q = q.eq("is_delayed", true);
   if (f.from) q = q.gte("shipment_date", `${f.from}T00:00:00+05:30`);
   if (f.to) q = q.lt("shipment_date", nextDay(f.to));

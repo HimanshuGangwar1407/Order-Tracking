@@ -10,6 +10,7 @@ export interface RunInfo {
   startedAt: string;
   admin: { id: string; email: string };
   management: { id: string; email: string };
+  sales: { id: string; email: string };
 }
 
 export function adminDb() {

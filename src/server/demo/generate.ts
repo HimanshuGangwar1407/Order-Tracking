@@ -64,7 +64,7 @@ interface Step {
 }
 
 export interface DemoData {
-  products: { id: string; sku: string; name: string; is_demo: true }[];
+  products: { id: string; sku: string; name: string; is_demo: true; selling_price?: number; unit_value?: number; cost_price?: number; category?: string }[];
   customers: { id: string; name: string; company: string | null; phone: string; email: string | null; is_demo: true }[];
   shipments: Record<string, unknown>[];
   items: Record<string, unknown>[];
@@ -73,6 +73,8 @@ export interface DemoData {
   cod: Record<string, unknown>[];
   /** Weekly COD remittances per courier for the REMITTED demo COD (is_demo). */
   remittances: Record<string, unknown>[];
+  /** Courier charges per demo shipment (quoted at booking), for Analytics. */
+  charges: Record<string, unknown>[];
   remittanceItems: Record<string, unknown>[];
   rto: Record<string, unknown>[];
   exceptions: Record<string, unknown>[];
@@ -90,9 +92,12 @@ export function generateDemoData(opts: { now: Date; couriers: DemoCourier[]; cou
   const now = opts.now.getTime();
   const count = opts.count ?? 300;
   const byCode = new Map(opts.couriers.map((c) => [c.code, c]));
-  const out: DemoData = { products: [], customers: [], shipments: [], items: [], events: [], pods: [], cod: [], remittances: [], remittanceItems: [], rto: [], exceptions: [], exceptionNotes: [], shipmentNotes: [], signatures: [] };
+  const out: DemoData = { products: [], customers: [], shipments: [], items: [], events: [], pods: [], cod: [], remittances: [], remittanceItems: [], charges: [], rto: [], exceptions: [], exceptionNotes: [], shipmentNotes: [], signatures: [] };
 
-  for (const p of DEMO_PRODUCTS) out.products.push({ id: randomUUID(), sku: p.sku, name: p.name, is_demo: true });
+  // Demo products carry a cost price (≈ 40–55 % of the price), category and price, for Analytics.
+  for (const p of DEMO_PRODUCTS) {
+    out.products.push({ id: randomUUID(), sku: p.sku, name: p.name, is_demo: true, selling_price: p.price, unit_value: p.price, cost_price: Math.round(p.price * (0.4 + rng.next() * 0.15)), category: demoCategory(p.sku) });
+  }
 
   // Customers: distributors (repeat buyers) and individuals; ~8% international.
   type Customer = DemoData["customers"][number] & { place: Place; address: string; contact: string };
@@ -326,7 +331,23 @@ export function generateDemoData(opts: { now: Date; couriers: DemoCourier[]; cou
     }
   }
   addDemoRemittances(out, rng);
+  addDemoCharges(out, rng);
   return out;
+}
+
+const demoCategory = (sku: string) => (sku.startsWith("NUT") ? "Nutrition" : sku.startsWith("HRB") ? "Herbal" : sku.startsWith("PC") ? "Personal care" : sku.startsWith("HM") ? "Health monitors" : "Other");
+
+/** Freight by weight (+18 % GST), COD charge (2 %, min ₹30) and an RTO charge for returned parcels. */
+function addDemoCharges(out: DemoData, rng: ReturnType<typeof createRng>) {
+  for (const s of out.shipments) {
+    if (s.current_status === "CANCELLED") continue;
+    const kg = Number(s.weight_kg ?? 1);
+    const freight = Math.round((45 + Math.ceil(kg / 0.5) * (18 + rng.int(0, 8))) * 100) / 100;
+    const lines: [string, number][] = [["FREIGHT", freight], ["GST", Math.round(freight * 0.18 * 100) / 100]];
+    if (s.payment_type === "COD") lines.push(["COD", Math.max(30, Math.round(Number(s.cod_amount ?? 0) * 0.02 * 100) / 100)]);
+    if (s.current_status === "RTO_INITIATED" || s.current_status === "RTO_DELIVERED") lines.push(["RTO", freight]);
+    for (const [kind, amount] of lines) out.charges.push({ shipment_id: s.id, kind, basis: "QUOTED", amount, source: "booking", reference: "demo" });
+  }
 }
 
 /** Group the REMITTED demo COD into one remittance per courier and week, with realistic deductions. */

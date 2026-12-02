@@ -23,6 +23,11 @@ export interface ReportDef {
   key: string;
   title: string;
   description: string;
+  /**
+   * "analytics": reads the analytics fact tables (no RLS), so it must be built with the service-role
+   * client, and only for users who may see costs (checked by the caller).
+   */
+  restricted?: "analytics";
   build: (db: Db, range: ReportRange, tz: string) => Promise<ReportResult>;
 }
 
@@ -393,6 +398,31 @@ export const REPORTS: ReportDef[] = [
             col("bank", "In bank", { width: 1.3 }),
           ],
         },
+      };
+    },
+  },
+  {
+    key: "analytics_monthly",
+    title: "Monthly analytics summary",
+    description: "Per month: booked and delivered sales, orders, units, average order value, RTO %, shipping spend, return costs, product cost, gross and net profit, margin and ROI (values incl. GST).",
+    restricted: "analytics",
+    async build(db, range) {
+      const { loadAnalytics } = await import("@/server/analytics/load");
+      const { analyticsTable } = await import("@/server/analytics/tables");
+      const { computeMetrics } = await import("@/server/analytics/metrics");
+      const data = await loadAnalytics(db, { from: range.from, to: range.to });
+      const { data: couriers } = await db.from("couriers").select("id, name");
+      const table = analyticsTable("monthly", data, { mode: "incl", costs: true, courierName: (id) => couriers?.find((c) => c.id === id)?.name ?? "Unknown", subtitle: `${range.from} to ${range.to} · values incl. GST` });
+      const m = computeMetrics(data.facts, data.external, data.otherCosts, "incl");
+      return {
+        table,
+        summary: [
+          { label: "Delivered sales", value: inr(m.deliveredSales) },
+          { label: "Shipping spend", value: inr(m.shippingSpend) },
+          { label: "Net profit", value: inr(m.netProfit) },
+          { label: "ROI", value: m.roiPct === null ? "—" : `${m.roiPct}%` },
+          { label: "RTO %", value: m.rtoPct === null ? "—" : `${m.rtoPct}%` },
+        ],
       };
     },
   },

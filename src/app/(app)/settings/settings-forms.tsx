@@ -14,6 +14,7 @@ import {
   saveTrackingSettingsAction,
   uploadLogoAction,
 } from "./actions";
+import { saveAnalyticsSettingsAction } from "./analytics-actions";
 
 export function CompanyForm({ settings }: { settings: AppSettings }) {
   return (
@@ -106,6 +107,21 @@ interface Rule {
   country: string | null;
   state: string | null;
   days: number;
+}
+
+export function AnalyticsSettingsForm({ defaultGst, salesCanSeeCosts }: { defaultGst: number; salesCanSeeCosts: boolean }) {
+  return (
+    <ActionForm action={saveAnalyticsSettingsAction}>
+      <Field label="Default GST rate (%)" hint="Used to show values excl. GST when a product or order has no rate of its own.">
+        <TextInput name="default_gst_percent" type="number" min={0} max={100} step="0.01" defaultValue={defaultGst} required />
+      </Field>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="sales_can_see_costs" defaultChecked={salesCanSeeCosts} className="mt-0.5 size-4 accent-brand" />
+        <span>Sales users may see costs, shipping spend, profit and ROI in Analytics (otherwise they see sales and returns only).</span>
+      </label>
+      <SubmitButton>Save analytics settings</SubmitButton>
+    </ActionForm>
+  );
 }
 
 export function SlaRules({ rules, couriers, defaultDays }: { rules: Rule[]; couriers: { id: string; name: string }[]; defaultDays: number }) {
