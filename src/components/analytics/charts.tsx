@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 /**
  * Analytics charts. Palette (validated reference palette, light mode): categorical slots in fixed
@@ -108,32 +109,55 @@ export function SplitDonut({ parts, format, ariaLabel }: { parts: { name: string
   );
 }
 
-/** Horizontal bars for rankings (top products, couriers…). Bars with an href open it on click. */
-export function RankBars({ data, format, ariaLabel }: { data: { name: string; value: number; href?: string | null }[]; format: Formatter; ariaLabel: string }) {
-  const router = useRouter();
+/**
+ * Ranked list (top products, customers, cities, couriers): one row per item with the name on a
+ * single line (shortened with "…", full name on hover), a bar scaled to the largest value and the
+ * value. Long names never overlap, at any width. Rows with an href open it (drill-down).
+ */
+export function RankBars({ data, format, ariaLabel }: { data: { name: string; value: number; href?: string | null; detail?: string | null }[]; format: Formatter; ariaLabel: string }) {
   if (!data.length) return <Empty />;
+  const max = Math.max(...data.map((d) => Math.abs(d.value)), 0) || 1;
   return (
-    <div style={{ height: Math.max(120, data.length * 28 + 24) }} role="img" aria-label={ariaLabel}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart
-          data={data}
-          layout="vertical"
-          margin={{ top: 0, right: 64, bottom: 0, left: 0 }}
-          barCategoryGap={6}
-          onClick={(s) => {
-            const i = typeof s?.activeIndex === "number" ? s.activeIndex : s?.activeIndex != null ? Number(s.activeIndex) : -1;
-            const href = i >= 0 ? data[i]?.href : null;
-            if (href) router.push(href);
-          }}
-        >
-          <CartesianGrid horizontal={false} stroke={GRID} />
-          <XAxis type="number" hide />
-          <YAxis type="category" dataKey="name" tick={{ ...AXIS, fill: INK }} tickLine={false} axisLine={false} width={150} />
-          <Tooltip cursor={{ fill: "#f8fafc" }} content={(p) => <Tip active={p.active} payload={p.payload as never} label={p.label} format={format} />} />
-          <Bar dataKey="value" name="Value" fill={SERIES[0]} radius={[0, 4, 4, 0]} maxBarSize={16} isAnimationActive={false} label={{ position: "right", fontSize: 11, fill: INK, formatter: (v: unknown) => fmt(Number(v), format) }} />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
+    <ol className="space-y-2.5" aria-label={ariaLabel}>
+      {data.map((d, i) => {
+        const pct = Math.max(1.5, (Math.abs(d.value) / max) * 100);
+        const row = (
+          <>
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="min-w-0 truncate" style={{ color: INK }} title={d.detail ? `${d.name} (${d.detail})` : d.name}>
+                <span className="mr-1.5 tabular-nums" style={{ color: INK_2 }}>
+                  {i + 1}.
+                </span>
+                {d.name}
+              </span>
+              {/* A short identifier (e.g. the SKU) that tells apart names that only differ at the end. */}
+              {d.detail ? (
+                <span className="max-w-[40%] shrink-0 truncate text-xs" style={{ color: INK_2 }} title={d.detail}>
+                  {d.detail}
+                </span>
+              ) : null}
+              <span className="ml-auto shrink-0 font-medium tabular-nums" style={{ color: d.value < 0 ? "#b91c1c" : INK }}>
+                {fmt(d.value, format)}
+              </span>
+            </div>
+            <div className="mt-1 h-2 w-full rounded-full" style={{ background: "#f1f5f9" }} aria-hidden>
+              <div className="h-2 rounded-full" style={{ width: `${pct}%`, background: d.value < 0 ? "#ec4647" : SERIES[0] }} />
+            </div>
+          </>
+        );
+        return (
+          <li key={`${d.name}-${i}`}>
+            {d.href ? (
+              <Link href={d.href} className="-mx-1.5 block rounded-md px-1.5 py-0.5 hover:bg-slate-50">
+                {row}
+              </Link>
+            ) : (
+              row
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

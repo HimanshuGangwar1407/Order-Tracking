@@ -269,7 +269,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
               <IndiaTileMap values={byState.map((g) => ({ state: g.key, value: g.metrics.bookedSales, href: shipmentsHref({ state: g.key }) }))} format="inr" label="Booked sales" />
             </Card>
             <Card title="Top products (sales)">
-              <RankBars data={prods.sort((a, b) => b.sales - a.sales).slice(0, 10).map((x) => ({ name: x.name, value: x.sales, href: qs({ sku: x.sku }) }))} format="inr" ariaLabel="Top products by sales" />
+              <RankBars data={prods.sort((a, b) => b.sales - a.sales).slice(0, 10).map((x) => ({ name: x.name, detail: x.sku, value: x.sales, href: qs({ sku: x.sku }) }))} format="inr" ariaLabel="Top products by sales" />
             </Card>
             <Card title="Top customers (sales)">
               <RankBars data={top(byCustomer, (x) => x.bookedSales, 10, (k) => qs({ customer: k }))} format="inr" ariaLabel="Top customers by sales" />
@@ -350,7 +350,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
               <TrendChart data={series((x) => x.roiPct)} series={trendSeries.slice(0, 1)} format="pct" ariaLabel="ROI percent per month" />
             </Card>
             <Card title="Contribution by product (delivered sales − product cost)">
-              <RankBars data={prods.filter((x) => x.contribution !== null).sort((a, b) => b.contribution! - a.contribution!).slice(0, 10).map((x) => ({ name: x.name, value: x.contribution!, href: qs({ sku: x.sku }) }))} format="inr" ariaLabel="Contribution by product" />
+              <RankBars data={prods.filter((x) => x.contribution !== null).sort((a, b) => b.contribution! - a.contribution!).slice(0, 10).map((x) => ({ name: x.name, detail: x.sku, value: x.contribution!, href: qs({ sku: x.sku }) }))} format="inr" ariaLabel="Contribution by product" />
               {prods.some((x) => x.contribution === null) ? <p className="text-xs text-slate-500">{prods.filter((x) => x.contribution === null).length} product(s) have no cost price yet: add it in Settings → Products.</p> : null}
             </Card>
             <Card title="Losing money">
