@@ -20,7 +20,7 @@ const RUN = randomBytes(4).toString("hex");
 const PASSWORD = `Pages-${randomBytes(12).toString("base64url")}`;
 
 /** Pages every signed-in user can open. */
-const ALL_PAGES = ["/dashboard", "/shipments", "/track", "/exceptions", "/trace", "/cod-remittance", "/cod-remittance?tab=remittances", "/cod-remittance?tab=pending", "/cod-remittance?tab=reconciliation", "/cod-returns", "/reports", "/send", "/analytics", "/analytics?tab=sales", "/analytics?tab=shipping", "/analytics?tab=returns", "/analytics?tab=profit", "/analytics?tab=cashflow"];
+const ALL_PAGES = ["/dashboard", "/shipments", "/track", "/exceptions", "/trace", "/cod-remittance", "/cod-remittance?tab=remittances", "/cod-remittance?tab=pending", "/cod-remittance?tab=reconciliation", "/cod-returns", "/reports", "/send", "/analytics", "/analytics?tab=sales", "/analytics?tab=shipping", "/analytics?tab=returns", "/analytics?tab=profit", "/analytics?tab=cashflow", "/shipments?carrier=Delhivery", "/analytics?tab=shipping&carrier=Delhivery", "/analytics?tab=returns&carrier=Amazon"];
 /** Admin-only pages (Management is redirected to /dashboard). */
 const ADMIN_PAGES = ["/send/bulk", "/settings/pickup-addresses", "/settings/products", "/settings/costs", "/analytics/import", "/shipments/new", "/cod-remittance/upload", "/cod-remittance/bank", "/couriers", "/notifications", "/settings", "/users"];
 /** Management can read these too. */

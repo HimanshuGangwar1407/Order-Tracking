@@ -47,6 +47,7 @@ export function parseAnalyticsParams(sp: Record<string, string | string[] | unde
     from: range.from,
     to: range.to,
     courierId: /^[0-9a-f-]{36}$/i.test(str("courier")) ? str("courier") : null,
+    carrier: str("carrier").replace(/[^A-Za-z0-9 ]/g, "").trim().slice(0, 40) || null,
     category: str("category") || null,
     sku: str("sku") || null,
     state: str("state") || null,
@@ -55,7 +56,7 @@ export function parseAnalyticsParams(sp: Record<string, string | string[] | unde
     demo: str("demo") === "1",
   };
   const keep = Object.fromEntries(
-    Object.entries({ preset: range.preset, from: range.from, to: range.to, gst: mode, courier: filters.courierId, category: filters.category, sku: filters.sku, state: filters.state, customer: filters.customer, payment: filters.payment, demo: filters.demo ? "1" : null }).filter(([, v]) => v),
+    Object.entries({ preset: range.preset, from: range.from, to: range.to, gst: mode, courier: filters.courierId, carrier: filters.carrier, category: filters.category, sku: filters.sku, state: filters.state, customer: filters.customer, payment: filters.payment, demo: filters.demo ? "1" : null }).filter(([, v]) => v),
   ) as Record<string, string>;
   return { range, mode, filters, keep, str };
 }

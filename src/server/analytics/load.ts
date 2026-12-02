@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { can, type Role } from "@/lib/permissions";
+import { carriedBy, carrierBrand, carrierNamePattern, sameCarrier } from "@/lib/couriers/carrier";
 import type { ExternalSale, ItemFact, OtherCost, ShipmentFact } from "./metrics";
 
 type Db = SupabaseClient<Database>;
@@ -10,6 +11,8 @@ export interface AnalyticsFilters {
   from: string; // yyyy-mm-dd
   to: string;
   courierId?: string | null;
+  /** Carried by (brand): parcels booked through an aggregator count for the carrier. */
+  carrier?: string | null;
   category?: string | null;
   sku?: string | null;
   state?: string | null;
@@ -39,10 +42,21 @@ const numOrNull = (v: unknown) => (v === null || v === undefined ? null : Number
  * keep shipments that contain that product.
  */
 export async function loadAnalytics(system: Db, f: AnalyticsFilters): Promise<AnalyticsData> {
-  const facts: ShipmentFact[] = [];
+  const couriers = f.courierId || f.carrier ? ((await system.from("couriers").select("id, name")).data ?? []) : [];
+  const nameOf = (id: string | null) => (id ? (couriers.find((c) => c.id === id)?.name ?? null) : null);
+  // A courier: tracked with it, paid to it, or carried by it (Delhivery parcels booked through Shipway).
+  const courierOr = (() => {
+    if (!f.courierId) return null;
+    const ors = [`courier_id.eq.${f.courierId}`, `payer_id.eq.${f.courierId}`];
+    const name = nameOf(f.courierId);
+    const like = name ? carrierNamePattern(carrierBrand(name) ?? name) : null;
+    if (like) ors.push(`carrier_name.ilike.${like}`);
+    return ors.join(",");
+  })();
+  let facts: ShipmentFact[] = [];
   for (let from = 0; from < 200_000; from += 1000) {
     let q = system.from("analytics_shipment_facts").select("*").gte("day", f.from).lte("day", f.to).eq("is_demo", Boolean(f.demo));
-    if (f.courierId) q = q.or(`courier_id.eq.${f.courierId},payer_id.eq.${f.courierId}`);
+    if (courierOr) q = q.or(courierOr);
     if (f.state) q = q.eq("state", f.state);
     if (f.customer) q = q.eq("customer", f.customer);
     if (f.payment) q = q.eq("payment_type", f.payment);
@@ -51,6 +65,7 @@ export async function loadAnalytics(system: Db, f: AnalyticsFilters): Promise<An
     for (const r of data ?? []) facts.push(toFact(r as Record<string, unknown>));
     if (!data || data.length < 1000) break;
   }
+  if (f.carrier) facts = facts.filter((x) => sameCarrier(carriedBy(x.carrierName, nameOf(x.courierId)), f.carrier));
 
   const ids = facts.map((x) => x.shipmentId);
   const items: ItemFact[] = [];
@@ -66,7 +81,7 @@ export async function loadAnalytics(system: Db, f: AnalyticsFilters): Promise<An
   }
 
   let external: ExternalSale[] = [];
-  if (!f.demo && !f.courierId) {
+  if (!f.demo && !f.courierId && !f.carrier) {
     let q = system.from("external_sales").select("*").gte("sale_date", f.from).lte("sale_date", f.to).limit(50_000);
     if (f.state) q = q.eq("state", f.state);
     if (f.customer) q = q.eq("customer", f.customer);
@@ -99,7 +114,7 @@ export async function loadAnalytics(system: Db, f: AnalyticsFilters): Promise<An
     items: keep ? items.filter((i) => keep!.has(i.shipmentId) && (!f.sku || i.sku === f.sku) && (!f.category || i.category === f.category)) : items,
     external,
     // Overheads belong to the business, not to a courier / product / region slice.
-    otherCosts: f.courierId || f.sku || f.category || f.state || f.customer || f.payment ? [] : (oc ?? []).map((c) => ({ month: c.month, category: c.category, amount: Number(c.amount) })),
+    otherCosts: f.courierId || f.carrier || f.sku || f.category || f.state || f.customer || f.payment ? [] : (oc ?? []).map((c) => ({ month: c.month, category: c.category, amount: Number(c.amount) })),
   };
 }
 

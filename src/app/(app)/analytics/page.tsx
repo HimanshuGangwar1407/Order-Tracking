@@ -7,6 +7,7 @@ import { IndiaTileMap, RankBars, SplitDonut, TrendChart } from "@/components/ana
 import { fmt, type Formatter } from "@/lib/analytics-format";
 import { can } from "@/lib/permissions";
 import { NORMALIZED_STATUSES } from "@/lib/couriers/types";
+import { carriedBy } from "@/lib/couriers/carrier";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requirePagePermission } from "@/server/auth/session";
 import { canSeeCosts, loadAnalytics } from "@/server/analytics/load";
@@ -62,6 +63,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
     // Same shipments as the numbers: everything except cancelled (unless a status is given).
     const q: Record<string, string> = { from: range.from, to: range.to, status: NOT_CANCELLED };
     if (filters.courierId) q.courier = filters.courierId;
+    if (filters.carrier) q.carrier = filters.carrier;
     if (filters.state) q.state = filters.state;
     if (filters.payment) q.payment = filters.payment;
     q.demo = filters.demo ? "only" : "hide";
@@ -97,6 +99,9 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
       .sort((a, b) => b.value - a.value)
       .slice(0, n);
   const byCourier = groupMetrics(data.facts, [], [], mode, (f) => f.payerId, null, (k) => (k === "—" ? "No courier" : courierName(k)));
+  // Who carried it (Delhivery parcels booked through Shipway count for Delhivery).
+  const byCarrier = groupMetrics(data.facts, [], [], mode, (f) => carriedBy(f.carrierName, f.courierId ? courierName(f.courierId) : null), null, (k) => (k === "—" ? "No courier" : k));
+  const carriers = [...new Set([...data.facts.map((f) => carriedBy(f.carrierName, f.courierId ? courierName(f.courierId) : null)), filters.carrier].filter((c): c is string => Boolean(c)))].sort();
   const byState = groupMetrics(data.facts, data.external, [], mode, (f) => f.state, (e) => e.state);
   const byCustomer = groupMetrics(data.facts, data.external, [], mode, (f) => f.customer, (e) => e.customer);
   const byCity = groupMetrics(data.facts, data.external, [], mode, (f) => f.city, (e) => e.city);
@@ -148,6 +153,17 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
             {(couriers ?? []).map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs text-slate-500">
+          Carried by
+          <select name="carrier" defaultValue={filters.carrier ?? ""} className={inputClasses}>
+            <option value="">All carriers</option>
+            {carriers.map((c) => (
+              <option key={c} value={c}>
+                {c}
               </option>
             ))}
           </select>
@@ -299,8 +315,8 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
             <Card title="Spend by courier (who you pay)">
               <RankBars data={top(byCourier, (x) => x.shippingSpend, 10, (k) => qs({ courier: k }))} format="inr" ariaLabel="Shipping spend by courier" />
             </Card>
-            <Card title="Cost per order by courier">
-              <RankBars data={top(byCourier, (x) => x.costPerOrder ?? 0)} format="inr" ariaLabel="Cost per order by courier" />
+            <Card title="Cost per order by carrier">
+              <RankBars data={top(byCarrier, (x) => x.costPerOrder ?? 0, 10, (k) => (k === "—" ? null : qs({ carrier: k })))} format="inr" ariaLabel="Cost per order by carrier" />
             </Card>
           </div>
           <Card title="Savings view">
@@ -314,7 +330,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
               )}
             </p>
           </Card>
-          <Tables tables={tablesFor(["couriers"])} exportHref={exportHref} rowHref={(_, key) => qs({ courier: key })} />
+          <Tables tables={tablesFor(["couriers", "carriers"])} exportHref={exportHref} rowHref={(view, key) => (key === "—" ? null : view === "carriers" ? qs({ carrier: key }) : qs({ courier: key }))} />
         </>
       ) : null}
 
@@ -328,8 +344,8 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
             <Card title="RTO % by state">
               <IndiaTileMap values={byState.filter((g) => g.metrics.rtoPct !== null).map((g) => ({ state: g.key, value: g.metrics.rtoPct ?? 0, href: shipmentsHref({ state: g.key, status: "RTO_INITIATED,RTO_DELIVERED" }) }))} format="pct" label="RTO %" />
             </Card>
-            <Card title="RTO % by courier">
-              <RankBars data={top(byCourier, (x) => x.rtoPct ?? 0)} format="pct" ariaLabel="RTO percent by courier" />
+            <Card title="RTO % by carrier">
+              <RankBars data={top(byCarrier, (x) => x.rtoPct ?? 0, 10, (k) => (k === "—" ? null : qs({ carrier: k })))} format="pct" ariaLabel="RTO percent by carrier" />
             </Card>
             <Card title="COD vs prepaid RTO %">
               <RankBars data={groupMetrics(data.facts, [], [], mode, (f) => f.paymentType, null, (k) => (k === "COD" ? "COD" : "Prepaid")).map((g) => ({ name: g.label, value: g.metrics.rtoPct ?? 0 }))} format="pct" ariaLabel="RTO percent for COD and prepaid" />

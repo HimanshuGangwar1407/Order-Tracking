@@ -278,3 +278,9 @@ Notes:
   `analytics_monthly` report is `restricted: "analytics"` (export route checks costs access).
 - Shipway's `shipping_cost` in getorders is the fee the customer paid (stored in `customer_shipping_fee`), not our
   courier cost.
+- **Carried by** (2026-12-02): parcels booked through Shipway are tracked under Shipway, but `carrier_name`
+  ("Delhivery Surface (2kg)") names who carries them. `src/lib/couriers/carrier.ts` turns it into a brand
+  ("Delhivery"). Shipments has a "Carried by" filter (`carrier=`), the courier filter also matches carried
+  parcels, and the list shows "Delhivery (via Shipway)". The same rule drives the Couriers page counts, the
+  Dashboard volume chart, and Analytics (cost per order and RTO by carrier, the `carriers` table, `carrier=`).
+  "Spend by courier" stays by payer (who bills you).

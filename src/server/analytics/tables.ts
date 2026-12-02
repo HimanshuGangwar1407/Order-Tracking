@@ -1,9 +1,10 @@
 import type { Column, Table } from "@/server/exports/formats";
+import { carriedBy } from "@/lib/couriers/carrier";
 import { cashFlow, computeMetrics, groupMetrics, productBreakdown, type GstMode, type Metrics } from "./metrics";
 import type { AnalyticsData } from "./load";
 
 /** The analytics views that can be exported (and that the page shows as tables). */
-export const ANALYTICS_VIEWS = ["monthly", "products", "categories", "couriers", "states", "customers", "payment", "rto_reasons", "pins", "cashflow"] as const;
+export const ANALYTICS_VIEWS = ["monthly", "products", "categories", "couriers", "carriers", "states", "customers", "payment", "rto_reasons", "pins", "cashflow"] as const;
 export type AnalyticsView = (typeof ANALYTICS_VIEWS)[number];
 
 type Row = Record<string, unknown>;
@@ -45,6 +46,9 @@ export function analyticsTable(view: AnalyticsView, data: AnalyticsData, opts: {
     }
     case "couriers":
       return group((f) => f.payerId, null, "courier", (k) => (k === "—" ? "No courier" : opts.courierName(k)));
+    case "carriers":
+      // Who carried the parcel: a Delhivery parcel booked through Shipway counts for Delhivery.
+      return group((f) => carriedBy(f.carrierName, f.courierId ? opts.courierName(f.courierId) : null), null, "carrier", (k) => (k === "—" ? "No courier" : k));
     case "states":
       return group((f) => f.state, (e) => e.state, "state");
     case "customers":
