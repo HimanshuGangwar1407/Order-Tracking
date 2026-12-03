@@ -286,7 +286,7 @@ test.describe("Admin", () => {
     await page.getByLabel("Payment").selectOption("COD");
     await page.getByLabel("COD amount (₹) *").fill("499");
     await page.getByLabel("Order no.").fill(`E2E-${i.run}-P1`);
-    await page.getByRole("button", { name: "Get rates" }).click();
+    await page.getByRole("button", { name: "Compare rates" }).click();
     await expect(page.getByText(/options? for .* 110001/)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("Cheapest").first()).toBeVisible();
     await page.getByRole("button", { name: "Choose" }).first().click();
@@ -298,6 +298,69 @@ test.describe("Admin", () => {
     await expect(dialog).toHaveCount(0);
     const { count } = await db.from("shipments").select("id", { count: "exact", head: true }).eq("order_no", `E2E-${i.run}-P1`);
     expect(count).toBe(0);
+  });
+
+  test("shopify orders: an unshipped order opens Send a Parcel pre-filled; rates compared; booking cancelled", async ({ page }) => {
+    test.setTimeout(120_000);
+    const i = info();
+    const name = `#E2E-${i.run}`;
+    const db = adminDb();
+    // An order as the Shopify sync saves it (the store itself isn't needed for this test).
+    const { data: o, error } = await db
+      .from("shopify_orders")
+      .insert({ shopify_id: 9_000_000_000_000 + (Date.now() % 1_000_000), name, ordered_at: new Date().toISOString(), shopify_updated_at: new Date().toISOString(), payment_type: "COD", total: 1447, cod_amount: 1447, financial_status: "PENDING", fulfillment_status: "UNFULFILLED", customer_name: `E2E ${i.run} Shopify Buyer`, phone: "9876543210", email: "buyer@example.com", address1: "12 MG Road, Near Metro", city: "Bengaluru", state: "Karnataka", postal_code: "560001", country: "IN", total_weight_kg: 2.35 })
+      .select("id")
+      .single();
+    expect(error).toBeNull();
+    await db.from("shopify_order_items").insert([
+      { order_id: o!.id, shopify_line_id: 1, product_title: "Dutchcal Gold", variant_title: "1 L", sku: `E2E-${i.run}-DCG`, quantity: 2, unit_price: 599, unit_weight_kg: 1.1 },
+      { order_id: o!.id, shopify_line_id: 2, product_title: "Measuring cup", sku: `E2E-${i.run}-CUP`, quantity: 1, unit_price: 200, unit_weight_kg: 0.15 },
+    ]);
+
+    await page.goto(`/shopify-orders?q=${encodeURIComponent(name)}`, { waitUntil: "networkidle" });
+    await expect(page.getByRole("heading", { name: "Shopify Orders", exact: true })).toBeVisible();
+    const row = page.locator("tr", { hasText: name });
+    await expect(row).toBeVisible();
+    await expect(row.getByText("Unshipped")).toBeVisible();
+    await expect(row.getByText(/COD ₹1,447/)).toBeVisible();
+    await row.getByRole("link", { name: "Ship this order" }).click();
+
+    await expect(page).toHaveURL(/\/send\?shopify_order=/);
+    await expect(page.getByText(`Shipping Shopify order ${name}`, { exact: false })).toBeVisible();
+    await expect(page.getByLabel("Name *")).toHaveValue(`E2E ${i.run} Shopify Buyer`);
+    await expect(page.getByLabel("PIN code *")).toHaveValue("560001");
+    await expect(page.getByLabel("Dead weight (kg) *")).toHaveValue("2.35");
+    await expect(page.getByLabel("Payment")).toHaveValue("COD");
+    await expect(page.getByLabel("COD amount (₹) *")).toHaveValue("1447");
+    await expect(page.getByLabel("Order no.")).toHaveValue(`E2E-${i.run}`);
+    await expect(page.getByLabel("SKU").nth(1)).toHaveValue(`E2E-${i.run}-CUP`);
+    // A box preset fills the size; volumetric 30×25×15/5000 = 2.25 kg < 2.35 kg dead weight.
+    await page.getByLabel("Box preset").selectOption({ label: "Medium (30 × 25 × 15 cm)" });
+    await expect(page.getByLabel("Length (cm)")).toHaveValue("30");
+    await expect(page.getByText(/Chargeable weight 2\.35 kg/)).toBeVisible();
+    await page.getByLabel("Category of goods").fill("Nutritional supplements");
+    const pickupSelect = page.getByLabel("Pickup address");
+    await pickupSelect.selectOption((await pickupSelect.locator("option", { hasText: `E2E ${i.run} WH` }).getAttribute("value"))!);
+
+    await page.getByRole("button", { name: "Compare rates" }).click();
+    await expect(page.getByText(/options? for .* 560001/)).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("columnheader", { name: "Mode" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "COD" })).toBeVisible();
+    await expect(page.getByText("Cheapest").first()).toBeVisible();
+    await expect(page.getByText(/Live rates, just fetched\./)).toBeVisible();
+    // Again within 10 minutes: served from the cache, with a way to refresh.
+    await page.getByRole("button", { name: "Edit parcel" }).click();
+    await page.getByRole("button", { name: "Compare rates" }).click();
+    await expect(page.getByText(/Rates from .* ago/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Refresh rates" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Choose" }).first().click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByText(/This is a real booking/)).toBeVisible();
+    await expect(dialog.getByText(/COD ₹1,447/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    const { data: after } = await db.from("shopify_orders").select("shipment_id").eq("id", o!.id).single();
+    expect(after!.shipment_id).toBeNull(); // nothing booked
   });
 
   test("send a parcel: a PIN no courier serves gets a clear message", async ({ page }) => {
@@ -313,9 +376,9 @@ test.describe("Admin", () => {
     await page.getByLabel("SKU").first().fill("X");
     await page.getByLabel("Dead weight (kg) *").fill("1");
     await page.getByLabel("Declared value (₹)").fill("100");
-    await page.getByRole("button", { name: "Get rates" }).click();
+    await page.getByRole("button", { name: "Compare rates" }).click();
     await expect(page.getByText("No courier can take this parcel.")).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText(/Not serviceable ·/).first()).toBeVisible();
+    await expect(page.getByText(/Not serviceable:/).first()).toBeVisible();
   });
 
   test("bulk booking: rates for each parcel, confirmation with the total (cancelled, nothing booked)", async ({ page }) => {
@@ -378,7 +441,7 @@ test.describe("Admin", () => {
 
   test("every main page fits a phone screen", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["/dashboard", "/shipments", "/shipments/new", "/track", "/exceptions", "/trace", "/send", "/send/bulk", "/settings/pickup-addresses", "/cod-remittance", "/cod-remittance/upload", "/cod-returns", "/couriers", "/reports", "/notifications", "/settings", "/users", "/audit"]) {
+    for (const path of ["/dashboard", "/shipments", "/shipments/new", "/track", "/exceptions", "/trace", "/send", "/send/bulk", "/shopify-orders", "/shopify-orders?status=all", "/settings/integrations/shopify", "/settings/boxes", "/settings/pickup-addresses", "/cod-remittance", "/cod-remittance/upload", "/cod-returns", "/couriers", "/reports", "/notifications", "/settings", "/users", "/audit"]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       expect(await fitsWidth(page), `${path} scrolls sideways on mobile`).toBe(true);

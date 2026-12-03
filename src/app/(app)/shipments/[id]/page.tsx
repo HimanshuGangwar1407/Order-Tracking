@@ -28,7 +28,7 @@ export const metadata: Metadata = { title: "Shipment" };
 export const maxDuration = 60;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SOURCE_TEXT: Record<string, string> = { shipway: "imported from Shipway", delhivery: "imported from Delhivery", ekart: "imported from Ekart", report: "imported from a courier report", awb_list: "added from an AWB list", spreadsheet: "imported from a spreadsheet" };
+const SOURCE_TEXT: Record<string, string> = { shipway: "imported from Shipway", delhivery: "imported from Delhivery", ekart: "imported from Ekart", report: "imported from a courier report", awb_list: "added from an AWB list", spreadsheet: "imported from a spreadsheet", shopify: "booked from a Shopify order" };
 const FINAL = new Set(["DELIVERED", "RTO_DELIVERED", "CANCELLED", "LOST"]);
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
 /** Today (yyyy-mm-dd, IST), for comparing with expected remittance dates. */

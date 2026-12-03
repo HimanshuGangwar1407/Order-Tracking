@@ -66,6 +66,21 @@ export default async function SettingsPage() {
               </Link>{" "}
               <span className="text-slate-600">: where couriers collect parcels, and how each address is registered with each courier.</span>
             </p>
+            <p className="mt-2 text-sm">
+              <Link href="/settings/boxes" className="text-brand underline">
+                Boxes
+              </Link>{" "}
+              <span className="text-slate-600">: saved box sizes (Small, Medium, Large…) for the volumetric weight.</span>
+            </p>
+          </Card>
+
+          <Card title="Integrations">
+            <p className="text-sm">
+              <Link href="/settings/integrations/shopify" className="text-brand underline">
+                Shopify
+              </Link>{" "}
+              <span className="text-slate-600">: import orders and customers from your store, and send tracking back to Shopify. Connection status, Sync now and the sync log.</span>
+            </p>
           </Card>
         </div>
       </div>

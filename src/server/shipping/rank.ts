@@ -26,6 +26,21 @@ export interface QuoteRow {
   bookingOptions: Record<string, unknown>;
   notes: string[];
   badges: ("cheapest" | "fastest")[];
+  /** Surface / Express / Air, from the service name (null when the name doesn't say). */
+  mode?: ServiceMode | null;
+  /** The courier takes COD on this route: true when quoted for COD or its PIN check says so. */
+  codAvailable?: boolean | null;
+}
+
+export type ServiceMode = "Surface" | "Express" | "Air";
+
+/** Mode from the service name or booking option ("Delhivery Surface (2kg)", "EXPRESS", "Air"). */
+export function serviceMode(service: string, bookingOptions: Record<string, unknown> = {}): ServiceMode | null {
+  const s = `${service} ${typeof bookingOptions.service === "string" ? bookingOptions.service : ""}`;
+  if (/\bair\b/i.test(s)) return "Air";
+  if (/express|priority|same\s*day|next\s*day|\bsdd\b|\bndd\b/i.test(s)) return "Express";
+  if (/surface|standard|ground|economy/i.test(s)) return "Surface";
+  return null;
 }
 
 /** Courier-level outcome of a rate request (shown when a courier has no row). */

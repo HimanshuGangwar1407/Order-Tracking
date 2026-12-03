@@ -4,7 +4,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import { getCourierEnvStatus } from "@/lib/couriers/env";
 import { createConfiguredAdapter, findCourierDefinition } from "@/lib/couriers/registry";
 import type { RateQuote, ServiceabilityResult } from "@/lib/couriers/types";
-import { addBadges, addDaysIst, type CourierOutcome, type QuoteRow } from "./rank";
+import { addBadges, addDaysIst, serviceMode, type CourierOutcome, type QuoteRow } from "./rank";
 import { daysFromRateCard, estimateFromRateCard, type RateCard } from "./rate-card";
 import { chargeableKg } from "./weight";
 
@@ -56,7 +56,7 @@ export async function getQuotes(db: Db, input: QuoteInput): Promise<QuoteResult>
       const fromCard = (why: string): { rows: Omit<QuoteRow, "badges">[]; outcome: CourierOutcome } => {
         const est = card ? estimateFromRateCard(card, { originPin: input.originPin, destPin: input.destPin, chargeableKg: kg, paymentType: input.paymentType, codAmount: input.codAmount }, c.name) : null;
         return {
-          rows: est ? [toRow(c, est, "rate_card", null)] : [],
+          rows: est ? [toRow(c, est, "rate_card", null, null, input.paymentType === "COD" ? true : null)] : [],
           outcome: { courierId: c.id, courierName: c.name, status: est ? "ok" : "failed", message: est ? `${why}; estimated from the rate card` : why, ms: Date.now() - started },
         };
       };
@@ -75,7 +75,7 @@ export async function getQuotes(db: Db, input: QuoteInput): Promise<QuoteResult>
             return { rows: [], outcome: { courierId: c.id, courierName: c.name, status: "not_serviceable", message: `${c.name}: COD above its limit of ₹${serviceability.maxCodAmount.toLocaleString("en-IN")}`, ms: Date.now() - started } };
           }
         }
-        if (!adapter.getRates || !adapter.capabilities.rates) return fromCard(`${c.name} has no rate API`);
+        if (!adapter.getRates || !adapter.capabilities.rates) return fromCard(`${c.name}: rate not available via API`);
         const quotes = await withTimeout(
           adapter.getRates({
             originPostalCode: input.originPin,
@@ -93,7 +93,7 @@ export async function getQuotes(db: Db, input: QuoteInput): Promise<QuoteResult>
         if (!quotes.length) return fromCard(`${c.name} returned no rates for this route`);
         const cardDays = daysFromRateCard(card, input.originPin, input.destPin, kg);
         return {
-          rows: quotes.map((q) => toRow(c, q, "live", serviceability?.pickup ?? null, cardDays)),
+          rows: quotes.map((q) => toRow(c, q, "live", serviceability?.pickup ?? null, cardDays, input.paymentType === "COD" ? true : (serviceability?.cod ?? null))),
           outcome: { courierId: c.id, courierName: c.name, status: "ok", message: `${quotes.length} option${quotes.length === 1 ? "" : "s"}`, ms: Date.now() - started },
         };
       } catch (e) {
@@ -104,7 +104,7 @@ export async function getQuotes(db: Db, input: QuoteInput): Promise<QuoteResult>
   return { rows: addBadges(results.flatMap((r) => r.rows)), couriers: results.map((r) => r.outcome), chargeableKg: kg };
 }
 
-function toRow(c: { id: string; name: string; adapter_key: string }, q: RateQuote, source: "live" | "rate_card", pickup: boolean | null, cardDays: number | null = null): Omit<QuoteRow, "badges"> {
+function toRow(c: { id: string; name: string; adapter_key: string }, q: RateQuote, source: "live" | "rate_card", pickup: boolean | null, cardDays: number | null = null, codAvailable: boolean | null = null): Omit<QuoteRow, "badges"> {
   const maxDays = q.maxDays ?? q.estimatedDays ?? cardDays ?? null;
   const notes = [...(q.notes ?? [])];
   if (maxDays !== null && q.maxDays == null && q.estimatedDays == null && cardDays !== null) notes.push("Delivery days from your rate card");
@@ -127,6 +127,8 @@ function toRow(c: { id: string; name: string; adapter_key: string }, q: RateQuot
     zone: q.zone ?? null,
     bookingOptions: q.bookingOptions ?? {},
     notes,
+    mode: serviceMode(q.service, q.bookingOptions ?? {}),
+    codAvailable,
   };
 }
 

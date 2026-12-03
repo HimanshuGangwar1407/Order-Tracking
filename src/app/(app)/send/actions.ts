@@ -9,7 +9,10 @@ import { ForbiddenError, requirePermission, requireUser } from "@/server/auth/se
 import { getAppSettings } from "@/server/settings";
 import { bookParcel, parcelSchema, type BookOutcome } from "@/server/shipping/book";
 import { generateManifest, schedulePickup, type OpResult } from "@/server/shipping/operations";
-import { getQuotes, lookupPin, type QuoteResult } from "@/server/shipping/quotes";
+import { lookupPin } from "@/server/shipping/quotes";
+import { getQuotesCached, type CachedQuoteResult } from "@/server/shipping/quote-cache";
+import { shopifyEnvStatus } from "@/lib/shopify/config";
+import { pushFulfillment } from "@/server/shopify/fulfill";
 import type { QuoteRow } from "@/server/shipping/rank";
 
 async function booker() {
@@ -34,13 +37,15 @@ const quoteInputSchema = z
     payment_type: z.enum(["PREPAID", "COD"]),
     cod_amount: z.coerce.number().min(0).optional(),
     declared_value: z.coerce.number().min(0),
+    /** Ask the couriers again instead of using quotes from the last 10 minutes. */
+    refresh: z.boolean().optional(),
   })
   .refine((v) => v.payment_type !== "COD" || (v.cod_amount ?? 0) > 0, { path: ["cod_amount"], message: "Enter the COD amount to collect" });
 
 export interface RatesResponse {
   ok: boolean;
   message?: string;
-  result?: QuoteResult;
+  result?: CachedQuoteResult;
 }
 
 /** Live quotes from every courier (read-only at the couriers). Any staff member may compare. */
@@ -53,7 +58,7 @@ export async function getRatesAction(input: unknown): Promise<RatesResponse> {
   const { data: origin } = await db.from("pickup_addresses").select("postal_code").eq("id", v.pickup_address_id).maybeSingle();
   if (!origin) return { ok: false, message: "Pickup address not found." };
   const system = supabaseAdmin();
-  const result = await getQuotes(system, {
+  const result = await getQuotesCached(system, {
     originPin: origin.postal_code,
     destPin: v.dest_pin,
     deadKg: v.dead_kg,
@@ -64,12 +69,12 @@ export async function getRatesAction(input: unknown): Promise<RatesResponse> {
     paymentType: v.payment_type,
     codAmount: v.cod_amount,
     declaredValue: v.declared_value,
-  });
+  }, { force: v.refresh });
   await audit(system, {
     actorId: user.id,
     action: "quote.request",
     entity: "shipments",
-    meta: { from: origin.postal_code, to: v.dest_pin, kg: result.chargeableKg, payment: v.payment_type, options: result.rows.length, couriers: Object.fromEntries(result.couriers.map((c) => [c.courierName, c.status])) },
+    meta: { cached: result.cached, from: origin.postal_code, to: v.dest_pin, kg: result.chargeableKg, payment: v.payment_type, options: result.rows.length, couriers: Object.fromEntries(result.couriers.map((c) => [c.courierName, c.status])) },
   });
   return { ok: true, result };
 }
@@ -95,6 +100,8 @@ const quoteSchema = z.object({
   bookingOptions: z.object({ carrier_id: z.string().max(40).optional(), service: z.enum(["SURFACE", "EXPRESS"]).optional() }).strict(),
   notes: z.array(z.string().max(300)).max(20).default([]),
   badges: z.array(z.enum(["cheapest", "fastest"])).default([]),
+  mode: z.enum(["Surface", "Express", "Air"]).nullable().optional(),
+  codAvailable: z.boolean().nullable().optional(),
 });
 
 export async function bookAction(parcelInput: unknown, quoteInput: unknown, cheapestAmount?: number | null): Promise<BookOutcome> {
@@ -105,6 +112,14 @@ export async function bookAction(parcelInput: unknown, quoteInput: unknown, chea
   const quote = quoteSchema.safeParse(quoteInput);
   if (!quote.success) return { ok: false, message: "That quote is no longer valid: get rates again." };
   const system = supabaseAdmin();
+  // Booking a Shopify order: only once (an order already linked to a shipment is shipped).
+  const shopifyOrderId = parcel.data.shopify_order_id ?? null;
+  if (shopifyOrderId) {
+    const { data: so } = await system.from("shopify_orders").select("name, shipment_id, cancelled_at").eq("id", shopifyOrderId).maybeSingle();
+    if (!so) return { ok: false, message: "That Shopify order no longer exists in the app." };
+    if (so.cancelled_at) return { ok: false, message: `${so.name} is cancelled in Shopify.` };
+    if (so.shipment_id) return { ok: false, message: `${so.name} is already booked: open it from Shopify Orders.` };
+  }
   const settings = await getAppSettings();
   const cheapest = typeof cheapestAmount === "number" && cheapestAmount >= 0 && cheapestAmount <= quote.data.amount ? cheapestAmount : null;
   const res = await bookParcel(system, parcel.data, quote.data as QuoteRow, { userId: user.id, companyName: settings.companyName, cheapestAmount: cheapest });
@@ -115,6 +130,14 @@ export async function bookAction(parcelInput: unknown, quoteInput: unknown, chea
     entityId: res.shipmentId ?? null,
     meta: { courier: quote.data.courierName, service: quote.data.service, amount: quote.data.amount, quote_source: quote.data.source, awb: res.awb ?? null, error: res.ok ? null : res.message.slice(0, 300) },
   });
+  if (res.ok && shopifyOrderId && res.shipmentId) {
+    // Link the order to its shipment, then tell Shopify it shipped (tracking + customer notification).
+    await system.from("shopify_orders").update({ shipment_id: res.shipmentId }).eq("id", shopifyOrderId).is("shipment_id", null);
+    const pushed = shopifyEnvStatus().configured ? await pushFulfillment(system, shopifyOrderId) : { ok: false, message: "Shopify isn't connected, so the tracking wasn't sent to Shopify." };
+    res.shopify = pushed;
+    await audit(system, { actorId: user.id, action: pushed.ok ? "shopify.fulfillment" : "shopify.fulfillment_failed", entity: "shopify_orders", entityId: shopifyOrderId, meta: { awb: res.awb ?? null, message: pushed.message.slice(0, 300) } });
+    revalidatePath("/shopify-orders");
+  }
   if (res.ok) {
     revalidatePath("/shipments");
     revalidatePath("/dashboard");

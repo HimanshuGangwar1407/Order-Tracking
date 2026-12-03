@@ -32,6 +32,28 @@ export interface ReceiverOption {
   postal_code: string;
 }
 
+export interface BoxPreset {
+  id: string;
+  name: string;
+  length: number;
+  width: number;
+  height: number;
+}
+
+/** A Shopify order to ship (Shopify Orders → Ship this order). Every field stays editable. */
+export interface ParcelPrefill {
+  shopifyOrderId: string;
+  orderName: string;
+  state: "cancelled" | "shipped" | "unshipped";
+  receiver: { name: string; phone: string; email: string; address1: string; address2: string; city: string; state: string; postal_code: string };
+  items: { sku: string; name: string; qty: number; unitValue: number }[];
+  deadKg: number | null;
+  paymentType: "PREPAID" | "COD";
+  codAmount: number | null;
+  declaredValue: number;
+  orderNo: string;
+}
+
 interface Item {
   sku: string;
   name: string;
@@ -53,16 +75,23 @@ function readLast(): string | null {
   }
 }
 
-export function SendParcel({ addresses, products, receivers, canBook }: { addresses: AddressOption[]; products: ProductOption[]; receivers: ReceiverOption[]; canBook: boolean }) {
+export function SendParcel({ addresses, products, receivers, boxes: presets = [], prefill = null, canBook }: { addresses: AddressOption[]; products: ProductOption[]; receivers: ReceiverOption[]; boxes?: BoxPreset[]; prefill?: ParcelPrefill | null; canBook: boolean }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [pickup, setPickup] = useState(addresses.find((a) => a.is_default)?.id ?? addresses[0]?.id ?? "");
-  const [r, setR] = useState({ name: "", phone: "", email: "", address1: "", address2: "", city: "", state: "", postal_code: "" });
-  const [items, setItems] = useState<Item[]>([{ sku: "", name: "", batch_no: "", qty: "1", unit_value: "" }]);
-  const [pkg, setPkg] = useState({ dead_kg: "", length_cm: "", width_cm: "", height_cm: "", boxes: "1" });
-  const [pay, setPay] = useState<{ payment_type: "PREPAID" | "COD"; cod_amount: string; declared_value: string; invoice_no: string; order_no: string }>({ payment_type: "PREPAID", cod_amount: "", declared_value: "", invoice_no: "", order_no: "" });
-  const [opt, setOpt] = useState({ fragile: false, category: "", gst_amount: "", save_receiver: true });
+  const [r, setR] = useState(prefill?.receiver ?? { name: "", phone: "", email: "", address1: "", address2: "", city: "", state: "", postal_code: "" });
+  const [items, setItems] = useState<Item[]>(
+    prefill?.items.length ? prefill.items.map((i) => ({ sku: i.sku, name: i.name, batch_no: "", qty: String(i.qty), unit_value: String(i.unitValue) })) : [{ sku: "", name: "", batch_no: "", qty: "1", unit_value: "" }],
+  );
+  const [pkg, setPkg] = useState({ dead_kg: prefill?.deadKg ? String(prefill.deadKg) : "", length_cm: "", width_cm: "", height_cm: "", boxes: "1" });
+  const [preset, setPreset] = useState("");
+  const [pay, setPay] = useState<{ payment_type: "PREPAID" | "COD"; cod_amount: string; declared_value: string; invoice_no: string; order_no: string }>(
+    prefill
+      ? { payment_type: prefill.paymentType, cod_amount: prefill.codAmount ? String(prefill.codAmount) : "", declared_value: String(prefill.declaredValue), invoice_no: "", order_no: prefill.orderNo }
+      : { payment_type: "PREPAID", cod_amount: "", declared_value: "", invoice_no: "", order_no: "" },
+  );
+  const [opt, setOpt] = useState({ fragile: false, category: "", gst_amount: "", save_receiver: !prefill });
   const [error, setError] = useState<string | null>(null);
-  const [rates, setRates] = useState<{ rows: QuoteRow[]; couriers: CourierOutcome[]; chargeableKg: number } | null>(null);
+  const [rates, setRates] = useState<{ rows: QuoteRow[]; couriers: CourierOutcome[]; chargeableKg: number; fetchedAt?: string; cached?: boolean } | null>(null);
   const [sortBy, setSortBy] = useState<"price" | "speed">("price");
   const [chosen, setChosen] = useState<QuoteRow | null>(null);
   const [booked, setBooked] = useState<Awaited<ReturnType<typeof bookAction>> | null>(null);
@@ -94,14 +123,15 @@ export function SendParcel({ addresses, products, receivers, canBook }: { addres
     category: opt.category,
     gst_amount: Number(opt.gst_amount) || 0,
     save_receiver: opt.save_receiver,
+    shopify_order_id: prefill?.shopifyOrderId,
   });
 
-  const getRates = () =>
+  const getRates = (refresh = false) =>
     start(async () => {
       setError(null);
       if (!r.name || !r.phone || !r.address1 || !r.city) return setError("Fill in the receiver's name, phone, address and city.");
       if (!items.some((i) => i.sku || i.name)) return setError("Add at least one product.");
-      const res = await getRatesAction({ pickup_address_id: pickup, dest_pin: r.postal_code, dead_kg: pkg.dead_kg, length_cm: pkg.length_cm || undefined, width_cm: pkg.width_cm || undefined, height_cm: pkg.height_cm || undefined, boxes, payment_type: pay.payment_type, cod_amount: pay.cod_amount || undefined, declared_value: declared });
+      const res = await getRatesAction({ pickup_address_id: pickup, dest_pin: r.postal_code, dead_kg: pkg.dead_kg, length_cm: pkg.length_cm || undefined, width_cm: pkg.width_cm || undefined, height_cm: pkg.height_cm || undefined, boxes, payment_type: pay.payment_type, cod_amount: pay.cod_amount || undefined, declared_value: declared, refresh });
       if (!res.ok || !res.result) return setError(res.message ?? "Getting rates failed.");
       setRates(res.result);
       setLastCourier(readLast());
@@ -156,6 +186,15 @@ export function SendParcel({ addresses, products, receivers, canBook }: { addres
         ))}
       </ol>
       {error ? <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+      {prefill && step !== 3 ? (
+        <div className={clsx("rounded-lg px-3 py-2 text-sm", prefill.state === "unshipped" ? "bg-brand-50 text-brand-700" : "bg-amber-50 text-amber-900")}>
+          Shipping Shopify order <strong>{prefill.orderName}</strong>
+          {prefill.state === "shipped" ? " · this order is already shipped or booked" : prefill.state === "cancelled" ? " · this order is cancelled in Shopify" : ""}. Details are filled in from Shopify; change anything you need. After booking, the tracking number is sent to Shopify and the customer is notified.{" "}
+          <Link href="/shopify-orders" className="underline">
+            Back to Shopify Orders
+          </Link>
+        </div>
+      ) : null}
 
       {step === 1 ? (
         <div className="space-y-5">
@@ -256,11 +295,34 @@ export function SendParcel({ addresses, products, receivers, canBook }: { addres
           </Section>
 
           <Section title="Package">
+            {presets.length ? (
+              <label className="mb-3 block text-sm sm:max-w-xs">
+                <span className="mb-1 block font-medium text-slate-700">Box</span>
+                <select
+                  value={preset}
+                  aria-label="Box preset"
+                  onChange={(e) => {
+                    setPreset(e.target.value);
+                    const b = presets.find((x) => x.id === e.target.value);
+                    if (b) setPkg({ ...pkg, length_cm: String(b.length), width_cm: String(b.width), height_cm: String(b.height) });
+                  }}
+                  className={inputClasses}
+                >
+                  <option value="">Custom size</option>
+                  {presets.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.length} × {b.width} × {b.height} cm)
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {prefill && prefill.deadKg === null ? <p className="mb-2 text-xs text-amber-800">The Shopify products have no weight: enter the dead weight.</p> : null}
             <div className="grid gap-3 sm:grid-cols-5">
               <Input label="Dead weight (kg)" value={pkg.dead_kg} onChange={(v) => setPkg({ ...pkg, dead_kg: v })} inputMode="decimal" required />
-              <Input label="Length (cm)" value={pkg.length_cm} onChange={(v) => setPkg({ ...pkg, length_cm: v })} inputMode="decimal" />
-              <Input label="Width (cm)" value={pkg.width_cm} onChange={(v) => setPkg({ ...pkg, width_cm: v })} inputMode="decimal" />
-              <Input label="Height (cm)" value={pkg.height_cm} onChange={(v) => setPkg({ ...pkg, height_cm: v })} inputMode="decimal" />
+              <Input label="Length (cm)" value={pkg.length_cm} onChange={(v) => (setPreset(""), setPkg({ ...pkg, length_cm: v }))} inputMode="decimal" />
+              <Input label="Width (cm)" value={pkg.width_cm} onChange={(v) => (setPreset(""), setPkg({ ...pkg, width_cm: v }))} inputMode="decimal" />
+              <Input label="Height (cm)" value={pkg.height_cm} onChange={(v) => (setPreset(""), setPkg({ ...pkg, height_cm: v }))} inputMode="decimal" />
               <Input label="Boxes" value={pkg.boxes} onChange={(v) => setPkg({ ...pkg, boxes: v.replace(/\D/g, "") })} inputMode="numeric" />
             </div>
             <p className="mt-2 text-sm text-slate-600">
@@ -293,8 +355,8 @@ export function SendParcel({ addresses, products, receivers, canBook }: { addres
             </div>
           </Section>
 
-          <button type="button" disabled={loading} onClick={getRates} className={buttonClasses.primary}>
-            {loading ? "Getting live rates…" : "Get rates"}
+          <button type="button" disabled={loading} onClick={() => getRates()} className={buttonClasses.primary}>
+            {loading ? "Getting live rates…" : "Compare rates"}
           </button>
         </div>
       ) : null}
@@ -317,27 +379,26 @@ export function SendParcel({ addresses, products, receivers, canBook }: { addres
               </button>
             </div>
           </div>
-          {rates.couriers.filter((c) => c.status !== "ok").length ? (
-            <ul className="space-y-1 text-sm">
-              {rates.couriers
-                .filter((c) => c.status !== "ok")
-                .map((c) => (
-                  <li key={c.courierId} className={clsx("rounded-lg px-3 py-1.5", c.status === "not_serviceable" ? "bg-slate-100 text-slate-700" : "bg-amber-50 text-amber-900")}>
-                    {c.status === "not_serviceable" ? "Not serviceable · " : c.status === "not_configured" ? "Not configured · " : "Quote failed · "}
-                    {c.message}
-                  </li>
-                ))}
-            </ul>
+          {rates.fetchedAt ? (
+            <p className="text-xs text-slate-500">
+              {rates.cached ? `Rates from ${minutesAgo(rates.fetchedAt)} (saved for 10 minutes to avoid asking the couriers again).` : "Live rates, just fetched."}{" "}
+              <button type="button" disabled={loading} onClick={() => getRates(true)} className="text-brand hover:underline disabled:opacity-50">
+                {loading ? "Refreshing…" : "Refresh rates"}
+              </button>
+            </p>
           ) : null}
-          {sorted.length ? (
+          {sorted.length || rates.couriers.some((c) => c.status !== "ok") ? (
             <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
               <table className="min-w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs text-slate-500">
                   <tr>
                     <th className="px-3 py-2">Courier / service</th>
+                    <th className="px-3 py-2">Mode</th>
                     <th className="px-3 py-2 text-right">Total</th>
                     <th className="px-3 py-2">Breakdown</th>
                     <th className="px-3 py-2">Delivery</th>
+                    <th className="px-3 py-2">Serviceable</th>
+                    <th className="px-3 py-2">COD</th>
                     <th className="px-3 py-2">Pickup</th>
                     <th className="px-3 py-2" />
                   </tr>
@@ -357,6 +418,7 @@ export function SendParcel({ addresses, products, receivers, canBook }: { addres
                           {q.key === lastCourier ? <Badge tone="slate">Last used</Badge> : null}
                         </div>
                       </td>
+                      <td className="px-3 py-2 text-xs">{q.mode ?? "—"}</td>
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">
                         {inr(q.amount)}
                         <div className="text-xs font-normal text-slate-500">{q.includesTax === true ? "incl. GST" : q.includesTax === false ? "excl. GST" : "GST not stated"}</div>
@@ -378,6 +440,8 @@ export function SendParcel({ addresses, products, receivers, canBook }: { addres
                           <span className="text-slate-500">not given</span>
                         )}
                       </td>
+                      <td className="px-3 py-2 text-xs text-green-700">Yes</td>
+                      <td className="px-3 py-2 text-xs">{q.codAvailable === true ? "Yes" : q.codAvailable === false ? <span className="text-red-700">No</span> : "—"}</td>
                       <td className="px-3 py-2 text-xs">{q.pickupAvailable === true ? "Available" : q.pickupAvailable === false ? <span className="text-red-700">No pickup</span> : "—"}</td>
                       <td className="px-3 py-2 text-right">
                         {canBook ? (
@@ -390,12 +454,27 @@ export function SendParcel({ addresses, products, receivers, canBook }: { addres
                       </td>
                     </tr>
                   ))}
+                  {/* Couriers without a price: each on its own row, so one failing never hides the others. */}
+                  {rates.couriers
+                    .filter((c) => c.status !== "ok")
+                    .map((c) => (
+                      <tr key={`outcome-${c.courierId}`} className={c.status === "failed" ? "bg-amber-50/60" : "bg-slate-50/60"}>
+                        <td className="px-3 py-2 font-medium text-slate-700">{c.courierName}</td>
+                        <td className="px-3 py-2 text-xs text-slate-500">—</td>
+                        <td className="px-3 py-2 text-right text-xs text-slate-500">{c.status === "failed" && /not available via API/i.test(c.message) ? "Rate not available via API" : "—"}</td>
+                        <td colSpan={2} className={clsx("px-3 py-2 text-xs", c.status === "failed" ? "text-amber-900" : "text-slate-600")}>
+                          {c.status === "not_serviceable" ? "Not serviceable: " : c.status === "not_configured" ? "Not configured: " : c.status === "failed" ? "Error: " : ""}
+                          {c.message}
+                        </td>
+                        <td className="px-3 py-2 text-xs">{c.status === "not_serviceable" ? <span className="text-red-700">No</span> : "—"}</td>
+                        <td colSpan={3} />
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </div>
-          ) : (
-            <p className="rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">No courier can take this parcel. Check the PIN code, weight and COD amount.</p>
-          )}
+          ) : null}
+          {!sorted.length ? <p className="rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">No courier can take this parcel. Check the PIN code, weight and COD amount.</p> : null}
           {!canBook ? <p className="text-sm text-slate-500">Your role can compare rates but not book: ask an Admin or Dispatch user.</p> : null}
         </div>
       ) : null}
@@ -464,6 +543,7 @@ function Success({ booked, onAnother }: { booked: Awaited<ReturnType<typeof book
         AWB <strong className="font-mono text-base">{booked.awb}</strong>
       </p>
       {booked.warning ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{booked.warning}</p> : null}
+      {booked.shopify ? <p className={clsx("rounded-lg px-3 py-2 text-sm", booked.shopify.ok ? "bg-green-50 text-green-800" : "bg-amber-50 text-amber-900")}>Shopify: {booked.shopify.message}</p> : null}
       <div className="flex flex-wrap gap-2">
         <a href={`/api/shipments/${id}/label?size=4x6`} target="_blank" rel="noreferrer" className={buttonClasses.secondary}>
           Label 4×6 (thermal)
@@ -505,6 +585,11 @@ function Success({ booked, onAnother }: { booked: Awaited<ReturnType<typeof book
       </form>
     </div>
   );
+}
+
+function minutesAgo(iso: string): string {
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
+  return m < 1 ? "less than a minute ago" : `${m} minute${m === 1 ? "" : "s"} ago`;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

@@ -284,3 +284,28 @@ Notes:
   parcels, and the list shows "Delhivery (via Shipway)". The same rule drives the Couriers page counts, the
   Dashboard volume chart, and Analytics (cost per order and RTO by carrier, the `carriers` table, `carrier=`).
   "Spend by courier" stays by payer (who bills you).
+
+## Shopify orders + rate compare (branch `feature/shopify-orders-rate-compare`, 2026-12-03)
+- Shopify Admin **GraphQL 2026-10** (`src/lib/shopify/`: config, client, queries). Auth: Dev Dashboard app + **client
+  credentials grant** (`SHOPIFY_CLIENT_ID`/`SECRET`, 24 h token cached per process) or a legacy `SHOPIFY_ADMIN_ACCESS_TOKEN`.
+  Shopify no longer allows new admin-created custom apps. Webhook HMAC key = client secret (`SHOPIFY_WEBHOOK_SECRET` overrides).
+  User guide: `SHOPIFY_SETUP.md`. Scopes incl. `read/write_merchant_managed_fulfillment_orders` (needed by `fulfillmentCreate`);
+  `read_all_orders` for orders > 60 days.
+- Migration `20261203000001_shopify` (applied 2026-12-03): `shopify_orders` (+ `_items`; customer data, staff-only RLS, written
+  by the service role only), `box_presets`, `shopify_state` (sync cursor), `shopify_sync_log`, `shopify_webhook_deliveries`
+  (dedupe by X-Shopify-Webhook-Id), `rate_quote_cache`; `shipments.source` allows `shopify`.
+- Import: `/api/webhooks/shopify` (orders/create|updated|cancelled → verify HMAC → re-read the order via GraphQL → save) and the
+  backup sync inside the existing `import-shipments` cron (no new pg_cron job): `updated_at >= cursor` pages, cursor saved per page.
+  First import (7/30/90 days) sets the cursor back. Orders link to shipments by order number (Shipway imports) or on booking.
+- `/shopify-orders` → "Ship this order" → `/send?shopify_order=<id>` pre-filled; booking links the order and pushes a
+  fulfillment (AWB, carrier brand, our `/track/<token>` URL, notifyCustomer) — `src/server/shopify/fulfill.ts`.
+- Send a Parcel: box presets (`/settings/boxes`), Mode/Serviceable/COD columns, per-courier outcome rows, 10-minute quote cache
+  (`quote-cache.ts`, key = route + chargeable kg + boxes + payment + COD amount; failed answers aren't cached).
+- Settings → Integrations → Shopify (`/settings/integrations/shopify`): status, Test connection, Sync now, Register webhooks,
+  first import, sync/webhook log.
+- **Live store (connected 2026-12-03):** Aminodutch, permanent domain `yktcfp-q5.myshopify.com` (env uses the alias
+  `aminodutch.myshopify.com`; webhooks arrive with the permanent one, accepted via `shopify_state.shop_domain`). Dev Dashboard
+  app "Order Tracking" (the other app there, `claude_test`, is unrelated). `SHOPIFY_*` in `.env.local` + Vercel Production/Preview
+  (sensitive). `read_all_orders` not granted (the Scopes box rejects it), so only the last 60 days are readable. First import
+  (30 days) done: 437 orders. Webhooks are NOT registered yet: production has no `/api/webhooks/shopify` until this branch is
+  merged; then press Register webhooks. Vercel preview deployments are SSO-protected, so Shopify can't reach them.
