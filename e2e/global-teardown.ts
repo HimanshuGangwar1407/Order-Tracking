@@ -10,6 +10,8 @@ export default async function globalTeardown() {
   await db.from("remittances").delete().like("remittance_ref", `E2E-${info.run}%`);
   await db.from("sync_runs").delete().eq("kind", "IMPORT").gte("started_at", info.startedAt).filter("details->>via", "eq", "remittance report");
   await db.from("shipments").delete().like("order_no", `E2E-${info.run}%`);
+  await db.from("shopify_orders").delete().like("name", `#E2E-${info.run}%`);
+  await db.from("audit_log").delete().eq("entity", "shopify_orders").gte("created_at", info.startedAt);
   await db.from("customers").delete().like("name", `E2E ${info.run}%`);
   // Send a Parcel: saved receivers and the pickup address the tests created (after the shipments).
   await db.from("receivers").delete().like("name", `E2E ${info.run}%`);

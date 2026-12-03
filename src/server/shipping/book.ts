@@ -57,6 +57,8 @@ export const parcelSchema = z
     category: z.string().trim().max(80).optional(),
     gst_amount: z.coerce.number().min(0).max(10_000_000).default(0),
     save_receiver: z.boolean().default(true),
+    /** Booking a Shopify order (Shopify Orders → Ship this order). */
+    shopify_order_id: z.uuid().optional(),
   })
   .superRefine((p, ctx) => {
     if (p.payment_type === "COD" && !(p.cod_amount && p.cod_amount > 0)) ctx.addIssue({ code: "custom", path: ["cod_amount"], message: "Enter the COD amount to collect" });
@@ -136,6 +138,8 @@ export interface BookOutcome {
   awb?: string | null;
   labelStored?: boolean;
   warning?: string | null;
+  /** Tracking sent back to Shopify (when a Shopify order was booked). */
+  shopify?: { ok: boolean; message: string };
 }
 
 const orderNoFor = (now = new Date()) => `SP-${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(now).replace(/-/g, "")}-${randomBytes(3).toString("hex").toUpperCase()}`;
@@ -193,7 +197,7 @@ export async function bookParcel(system: Db, parcel: ParcelInput, quote: QuoteRo
       booking_price: quote.amount,
       booking_cheapest_price: ctx.cheapestAmount ?? null,
       booking_quote: { ...quote, chargeableKg: kg, volumetricKg: volumetricKg({ deadKg: parcel.dead_kg, lengthCm: parcel.length_cm, widthCm: parcel.width_cm, heightCm: parcel.height_cm, boxes: parcel.boxes }) } as unknown as Json,
-      source: "manual",
+      source: parcel.shopify_order_id ? "shopify" : "manual",
     })
     .select("id, order_no")
     .single();

@@ -121,6 +121,40 @@ export type Database = {
         }
         Relationships: []
       }
+      box_presets: {
+        Row: {
+          created_at: string
+          height_cm: number
+          id: string
+          length_cm: number
+          name: string
+          sort_order: number
+          updated_at: string
+          width_cm: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          height_cm: number
+          id?: string
+          length_cm: number
+          name: string
+          sort_order?: number
+          updated_at?: string
+          width_cm: number
+        }
+        Update: {
+          created_at?: string
+          height_cm?: number
+          id?: string
+          length_cm?: number
+          name?: string
+          sort_order?: number
+          updated_at?: string
+          width_cm?: number
+        }
+        Relationships: []
+      }
       cod_records: {
         Row: {
           amount: number
@@ -902,6 +936,28 @@ export type Database = {
           },
         ]
       }
+      rate_quote_cache: {
+        Row: {
+          created_at: string
+          expires_at: string
+          key: string
+          result: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          expires_at: string
+          key: string
+          result: NonNullable<Json>
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          key?: string
+          result?: NonNullable<Json>
+        }
+        Relationships: []
+      }
       receivers: {
         Row: {
           address1: string
@@ -1610,6 +1666,286 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      shopify_order_items: {
+        Row: {
+          id: string
+          order_id: string
+          product_title: string
+          quantity: number
+          shopify_line_id: number
+          sku: string | null
+          unit_price: number
+          unit_weight_kg: number | null
+          variant_title: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          order_id: string
+          product_title: string
+          quantity: number
+          shopify_line_id: number
+          sku?: string | null
+          unit_price?: number
+          unit_weight_kg?: number | null
+          variant_title?: string | null
+        }
+        Update: {
+          id?: string
+          order_id?: string
+          product_title?: string
+          quantity?: number
+          shopify_line_id?: number
+          sku?: string | null
+          unit_price?: number
+          unit_weight_kg?: number | null
+          variant_title?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shopify_order_items_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "shopify_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shopify_orders: {
+        Row: {
+          address1: string | null
+          address2: string | null
+          cancelled_at: string | null
+          city: string | null
+          cod_amount: number | null
+          country: string | null
+          created_at: string
+          currency: string
+          customer_name: string | null
+          email: string | null
+          financial_status: string | null
+          fulfillment_error: string | null
+          fulfillment_pushed_at: string | null
+          fulfillment_status: string | null
+          id: string
+          name: string
+          note: string | null
+          order_number: number | null
+          ordered_at: string
+          payment_gateways: string[]
+          payment_type: string
+          phone: string | null
+          postal_code: string | null
+          raw: Json | null
+          shipment_id: string | null
+          shopify_id: number
+          shopify_updated_at: string
+          state: string | null
+          subtotal: number | null
+          synced_at: string
+          tags: string[]
+          total: number
+          total_weight_kg: number | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          address1?: string | null
+          address2?: string | null
+          cancelled_at?: string | null
+          city?: string | null
+          cod_amount?: number | null
+          country?: string | null
+          created_at?: string
+          currency?: string
+          customer_name?: string | null
+          email?: string | null
+          financial_status?: string | null
+          fulfillment_error?: string | null
+          fulfillment_pushed_at?: string | null
+          fulfillment_status?: string | null
+          id?: string
+          name: string
+          note?: string | null
+          order_number?: number | null
+          ordered_at: string
+          payment_gateways?: string[]
+          payment_type: string
+          phone?: string | null
+          postal_code?: string | null
+          raw?: Json | null
+          shipment_id?: string | null
+          shopify_id: number
+          shopify_updated_at: string
+          state?: string | null
+          subtotal?: number | null
+          synced_at?: string
+          tags?: string[]
+          total?: number
+          total_weight_kg?: number | null
+          updated_at?: string
+        }
+        Update: {
+          address1?: string | null
+          address2?: string | null
+          cancelled_at?: string | null
+          city?: string | null
+          cod_amount?: number | null
+          country?: string | null
+          created_at?: string
+          currency?: string
+          customer_name?: string | null
+          email?: string | null
+          financial_status?: string | null
+          fulfillment_error?: string | null
+          fulfillment_pushed_at?: string | null
+          fulfillment_status?: string | null
+          id?: string
+          name?: string
+          note?: string | null
+          order_number?: number | null
+          ordered_at?: string
+          payment_gateways?: string[]
+          payment_type?: string
+          phone?: string | null
+          postal_code?: string | null
+          raw?: Json | null
+          shipment_id?: string | null
+          shopify_id?: number
+          shopify_updated_at?: string
+          state?: string | null
+          subtotal?: number | null
+          synced_at?: string
+          tags?: string[]
+          total?: number
+          total_weight_kg?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shopify_orders_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
+          },
+          {
+            foreignKeyName: "shopify_orders_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: false
+            referencedRelation: "shipments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shopify_state: {
+        Row: {
+          id: boolean
+          import_since: string | null
+          initial_import_days: number | null
+          initial_import_done_at: string | null
+          last_error: string | null
+          last_sync_at: string | null
+          last_sync_ok: boolean | null
+          shop_domain: string | null
+          shop_name: string | null
+          sync_cursor: string | null
+          updated_at: string
+          webhooks_registered_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: boolean
+          import_since?: string | null
+          initial_import_days?: number | null
+          initial_import_done_at?: string | null
+          last_error?: string | null
+          last_sync_at?: string | null
+          last_sync_ok?: boolean | null
+          shop_domain?: string | null
+          shop_name?: string | null
+          sync_cursor?: string | null
+          updated_at?: string
+          webhooks_registered_at?: string | null
+        }
+        Update: {
+          id?: boolean
+          import_since?: string | null
+          initial_import_days?: number | null
+          initial_import_done_at?: string | null
+          last_error?: string | null
+          last_sync_at?: string | null
+          last_sync_ok?: boolean | null
+          shop_domain?: string | null
+          shop_name?: string | null
+          sync_cursor?: string | null
+          updated_at?: string
+          webhooks_registered_at?: string | null
+        }
+        Relationships: []
+      }
+      shopify_sync_log: {
+        Row: {
+          created_at: string
+          details: Json | null
+          id: number
+          kind: string
+          message: string | null
+          ok: boolean
+          orders: number
+          topic: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          details?: Json | null
+          id?: never
+          kind: string
+          message?: string | null
+          ok: boolean
+          orders?: number
+          topic?: string | null
+        }
+        Update: {
+          created_at?: string
+          details?: Json | null
+          id?: never
+          kind?: string
+          message?: string | null
+          ok?: boolean
+          orders?: number
+          topic?: string | null
+        }
+        Relationships: []
+      }
+      shopify_webhook_deliveries: {
+        Row: {
+          error: string | null
+          processed_at: string | null
+          received_at: string
+          shopify_id: number | null
+          topic: string
+          webhook_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          error?: string | null
+          processed_at?: string | null
+          received_at?: string
+          shopify_id?: number | null
+          topic: string
+          webhook_id: string
+        }
+        Update: {
+          error?: string | null
+          processed_at?: string | null
+          received_at?: string
+          shopify_id?: number | null
+          topic?: string
+          webhook_id?: string
+        }
+        Relationships: []
       }
       sla_rules: {
         Row: {
