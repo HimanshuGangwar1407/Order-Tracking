@@ -1,10 +1,10 @@
 "use client";
 
-import { useActionState, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import clsx from "clsx";
 import { buttonClasses, inputClasses } from "@/components/ui";
 import { formatMoney } from "@/lib/format";
-import { importChargesAction, importSalesAction, previewChargesAction, type ChargesPreview } from "./actions";
+import { importChargesAction, previewChargesAction, type ChargesPreview } from "./actions";
 
 export function ChargesUpload({ couriers, fields }: { couriers: { id: string; name: string }[]; fields: { key: string; label: string }[] }) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -82,30 +82,5 @@ export function ChargesUpload({ couriers, fields }: { couriers: { id: string; na
       ) : null}
       {result ? <p className={clsx("rounded-lg px-3 py-2 text-sm", result.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700")}>{result.message}</p> : null}
     </div>
-  );
-}
-
-export function SalesUpload({ defaultGst }: { defaultGst: number }) {
-  const [result, action, pending] = useActionState(importSalesAction, null);
-  return (
-    <form action={action} className="space-y-3">
-      <input type="file" name="file" aria-label="Sales file" required accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="block text-sm" />
-      <div className="flex flex-wrap items-end gap-4 text-sm">
-        <label className="flex items-center gap-2">
-          <select name="values_include_gst" defaultValue="on" className={clsx(inputClasses, "w-auto py-1")} aria-label="Do the values include GST?">
-            <option value="on">Values include GST</option>
-            <option value="off">Values exclude GST</option>
-          </select>
-        </label>
-        <label className="text-xs text-slate-500">
-          GST rate (%)
-          <input name="gst_percent" type="number" min={0} max={100} step="0.01" placeholder={String(defaultGst)} className={clsx(inputClasses, "w-24 py-1")} />
-        </label>
-        <button disabled={pending} className={buttonClasses.primary}>
-          {pending ? "Importing…" : "Import sales"}
-        </button>
-      </div>
-      {result ? <p className={clsx("rounded-lg px-3 py-2 text-sm", result.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700")}>{result.message}</p> : null}
-    </form>
   );
 }

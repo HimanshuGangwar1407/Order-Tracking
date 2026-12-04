@@ -17,7 +17,7 @@ export default async function SettingsPage() {
     db.from("sla_rules").select("id, courier_id, country, state, max_transit_days, courier:couriers(name)").order("created_at"),
     db.from("couriers").select("id, name").order("name"),
     db.from("shipments").select("id", { count: "exact", head: true }).eq("is_demo", true),
-    db.from("app_settings").select("default_gst_percent, sales_can_see_costs").maybeSingle(),
+    db.from("app_settings").select("default_gst_percent, sales_can_see_costs, gateway_fee_percent, gateway_fixed_fee, shopify_fee_percent, charges_gst_percent, delivery_cost_alert_percent").maybeSingle(),
   ]);
   const timezones = Intl.supportedValuesOf("timeZone");
 
@@ -45,19 +45,21 @@ export default async function SettingsPage() {
             <TrackingForm settings={settings} timezones={timezones} />
           </Card>
 
-          <Card title="Analytics">
-            <AnalyticsSettingsForm defaultGst={Number(analytics.data?.default_gst_percent ?? 18)} salesCanSeeCosts={Boolean(analytics.data?.sales_can_see_costs)} />
-            <p className="mt-4 border-t border-slate-100 pt-3 text-sm">
-              <Link href="/settings/products" className="text-brand underline">
-                Products
-              </Link>{" "}
-              <span className="text-slate-600">: cost price, selling price, category, GST rate.</span>{" "}
-              <Link href="/settings/costs" className="text-brand underline">
-                Costs
-              </Link>{" "}
-              <span className="text-slate-600">: other monthly costs (packaging, staff, marketing).</span>
-            </p>
-          </Card>
+          <div id="analytics" className="scroll-mt-20">
+            <Card title="Analytics: selling charges">
+              <AnalyticsSettingsForm
+                values={{
+                  defaultGst: Number(analytics.data?.default_gst_percent ?? 18),
+                  salesCanSeeCosts: Boolean(analytics.data?.sales_can_see_costs),
+                  gatewayFeePercent: Number(analytics.data?.gateway_fee_percent ?? 0),
+                  gatewayFixedFee: Number(analytics.data?.gateway_fixed_fee ?? 0),
+                  shopifyFeePercent: Number(analytics.data?.shopify_fee_percent ?? 0),
+                  chargesGstPercent: Number(analytics.data?.charges_gst_percent ?? 18),
+                  alertPercent: Number(analytics.data?.delivery_cost_alert_percent ?? 15),
+                }}
+              />
+            </Card>
+          </div>
 
           <Card title="Send a Parcel">
             <p className="text-sm">

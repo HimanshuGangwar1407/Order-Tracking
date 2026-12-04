@@ -261,11 +261,24 @@ Notes:
 - No courier documents wallet balance, insurance or (Ekart) pickup scheduling.
 - Run server modules from scripts with `NODE_OPTIONS=--conditions=react-server` (they import `server-only`).
 
-## Analytics (branch `feature/analytics`, 2026-12-02)
-- `/analytics` (tabs: overview, sales, shipping, returns, profit, cash flow), `/analytics/import` (courier charges
-  report + sales from another system), `/settings/products` (cost / selling price, category, GST %, CSV upload),
-  `/settings/costs` (other monthly costs). Code: `src/server/analytics/` (metrics = pure calculations + FORMULAS,
-  load, tables, filters, estimate, charges-report, imports).
+## Analytics (branch `feature/analytics`, 2026-12-02; reworked on `feature/delivery-analytics-rework`, 2026-12-04)
+- **Delivery & selling charges only** (no product cost / COGS / margin / profit since 2026-12-04; the user asked for
+  this). `/analytics` = one page: 10 cards with formula tooltips, alerts, 4 charts, tables by courier / price band /
+  weight slab / state / PIN, and a searchable, sortable order-level table. `/analytics/import` = courier charges
+  report only. `/settings/products`, `/settings/costs` and the "sales from another system" import were removed;
+  `products.cost_price/selling_price`, `other_costs`, `external_sales` stay in the DB, unused.
+- Code: `src/server/analytics/delivery.ts` (pure: `computeOrder`, `summarise`, `groupBy`, bands, slabs, insights,
+  FORMULAS; hand-checked in `delivery.test.ts`), `load.ts` (`loadOrderRows` for page + exports), `tables.ts`
+  (views shared by page and Excel/CSV), `filters.ts` (Today / 7d / 30d default / this / last month / custom, courier,
+  payment, state, order status, chart grain).
+- Rules: one order = one non-cancelled shipment. Selling side from the linked Shopify order's *current* values
+  (`shopify_orders.subtotal/discount/shipping_charged/tax_total/total/original_total`, migration
+  `20261204000001_delivery_analytics`, applied 2026-12-04), else the shipment's declared value. RTO and lost count as
+  ₹0 sales; a reverse charge marks a customer return. RTO freight missing on an RTO → assumed = forward freight
+  (Estimated). GST on courier charges: explicit GST lines, else taken out of Delhivery/Ekart quoted or estimated rates
+  (they include GST), else added at `app_settings.charges_gst_percent`. Gateway + Shopify fees (prepaid only, on the
+  amount charged at order) + GST from `app_settings` (gateway defaults to 0 % at the user's choice). Delivery ROI uses the
+  user's formula `(Net realisation − TSC) ÷ TSC`.
 - Fact tables: materialised views `analytics_shipment_facts` / `analytics_item_facts` (no RLS: read only with the
   service role after a permission check), refreshed by pg_cron `refresh-analytics` (*/30) and after uploads
   (`refresh_analytics()`).

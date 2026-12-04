@@ -2,8 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { can, type Role } from "@/lib/permissions";
-import { carriedBy, carrierBrand, carrierNamePattern, sameCarrier } from "@/lib/couriers/carrier";
-import type { ExternalSale, ItemFact, OtherCost, ShipmentFact } from "./metrics";
+import { carriedBy, carrierBrand, carrierNamePattern } from "@/lib/couriers/carrier";
+import { computeOrder, DEFAULT_CHARGE_SETTINGS, type Basis, type Bucket, type ChargeSettings, type OrderFact, type OrderRow } from "./delivery";
 
 type Db = SupabaseClient<Database>;
 
@@ -11,152 +11,142 @@ export interface AnalyticsFilters {
   from: string; // yyyy-mm-dd
   to: string;
   courierId?: string | null;
-  /** Carried by (brand): parcels booked through an aggregator count for the carrier. */
-  carrier?: string | null;
-  category?: string | null;
-  sku?: string | null;
   state?: string | null;
-  customer?: string | null;
   payment?: "PREPAID" | "COD" | null;
   demo?: boolean;
 }
 
-export interface AnalyticsData {
-  facts: ShipmentFact[];
-  items: ItemFact[];
-  external: ExternalSale[];
-  otherCosts: OtherCost[];
-}
-
-/** Costs, shipping spend and profit: Admin and Management, Sales only when Settings allows it. */
+/** Delivery and selling charges: Admin and Management, Sales only when Settings allows it. */
 export function canSeeCosts(role: Role, salesCanSeeCosts: boolean): boolean {
   return can(role, "analytics.costs") || (role === "sales" && salesCanSeeCosts);
 }
 
+/** Gateway / Shopify fees, GST on charges and the delivery-cost alert limit (Settings → Analytics). */
+export async function loadChargeSettings(system: Db): Promise<ChargeSettings> {
+  const { data } = await system.from("app_settings").select("gateway_fee_percent, gateway_fixed_fee, shopify_fee_percent, charges_gst_percent, delivery_cost_alert_percent").maybeSingle();
+  if (!data) return DEFAULT_CHARGE_SETTINGS;
+  return {
+    gatewayFeePercent: Number(data.gateway_fee_percent),
+    gatewayFixedFee: Number(data.gateway_fixed_fee),
+    shopifyFeePercent: Number(data.shopify_fee_percent),
+    gstPercent: Number(data.charges_gst_percent),
+    alertPercent: Number(data.delivery_cost_alert_percent),
+  };
+}
+
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
-const numOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+const r2 = (n: number) => Math.round(n * 100) / 100;
+/** Couriers whose rate APIs return prices that include GST (Delhivery: "incl. GST"; Ekart: total incl. tax). */
+const GST_INCLUSIVE_RATES = new Set(["delhivery", "ekart"]);
 
 /**
- * Fact rows for a period and filters, from the analytics materialised views (service role: they
- * have no RLS; the caller has checked the user may see analytics). Product / category filters
- * keep shipments that contain that product.
+ * One fact per shipment in the period (filters applied), from the analytics fact view (service role:
+ * it has no RLS; the caller has checked the user may see analytics), with the selling side from the
+ * linked Shopify order when there is one.
  */
-export async function loadAnalytics(system: Db, f: AnalyticsFilters): Promise<AnalyticsData> {
-  const couriers = f.courierId || f.carrier ? ((await system.from("couriers").select("id, name")).data ?? []) : [];
-  const nameOf = (id: string | null) => (id ? (couriers.find((c) => c.id === id)?.name ?? null) : null);
+export async function loadDeliveryFacts(system: Db, f: AnalyticsFilters): Promise<OrderFact[]> {
+  const { data: couriers } = await system.from("couriers").select("id, name, adapter_key");
+  const courier = (id: string | null) => (id ? (couriers ?? []).find((c) => c.id === id) : undefined);
   // A courier: tracked with it, paid to it, or carried by it (Delhivery parcels booked through Shipway).
   const courierOr = (() => {
     if (!f.courierId) return null;
     const ors = [`courier_id.eq.${f.courierId}`, `payer_id.eq.${f.courierId}`];
-    const name = nameOf(f.courierId);
+    const name = courier(f.courierId)?.name;
     const like = name ? carrierNamePattern(carrierBrand(name) ?? name) : null;
     if (like) ors.push(`carrier_name.ilike.${like}`);
     return ors.join(",");
   })();
-  let facts: ShipmentFact[] = [];
+
+  const facts: Record<string, unknown>[] = [];
   for (let from = 0; from < 200_000; from += 1000) {
-    let q = system.from("analytics_shipment_facts").select("*").gte("day", f.from).lte("day", f.to).eq("is_demo", Boolean(f.demo));
+    let q = system.from("analytics_shipment_facts").select("*").gte("day", f.from).lte("day", f.to).eq("is_demo", Boolean(f.demo)).neq("status", "CANCELLED");
     if (courierOr) q = q.or(courierOr);
     if (f.state) q = q.eq("state", f.state);
-    if (f.customer) q = q.eq("customer", f.customer);
     if (f.payment) q = q.eq("payment_type", f.payment);
     const { data, error } = await q.order("shipment_id").range(from, from + 999);
     if (error) throw new Error(error.message);
-    for (const r of data ?? []) facts.push(toFact(r as Record<string, unknown>));
+    facts.push(...((data ?? []) as Record<string, unknown>[]));
     if (!data || data.length < 1000) break;
   }
-  if (f.carrier) facts = facts.filter((x) => sameCarrier(carriedBy(x.carrierName, nameOf(x.courierId)), f.carrier));
 
-  const ids = facts.map((x) => x.shipmentId);
-  const items: ItemFact[] = [];
+  // Order numbers / AWBs and the linked Shopify orders' selling side.
+  const ids = facts.map((r) => String(r.shipment_id));
+  const ships = new Map<string, { order_no: string | null; awb: string | null }>();
+  const shop = new Map<string, { subtotal: number | null; total: number; discount: number | null; shipping_charged: number | null; tax_total: number | null; taxes_included: boolean | null; original_total: number | null }>();
   for (let i = 0; i < ids.length; i += 300) {
-    const { data, error } = await system.from("analytics_item_facts").select("*").in("shipment_id", ids.slice(i, i + 300));
-    if (error) throw new Error(error.message);
-    for (const r of data ?? []) items.push({ shipmentId: r.shipment_id!, sku: r.sku!, name: r.name ?? r.sku!, category: r.category ?? "Uncategorised", qty: num(r.qty), lineValue: num(r.line_value), lineCost: numOrNull(r.line_cost), costKnown: Boolean(r.cost_known) });
+    const chunk = ids.slice(i, i + 300);
+    const [s, o] = await Promise.all([
+      system.from("shipments").select("id, order_no, awb").in("id", chunk),
+      system.from("shopify_orders").select("shipment_id, subtotal, total, discount, shipping_charged, tax_total, taxes_included, original_total").in("shipment_id", chunk),
+    ]);
+    if (s.error) throw new Error(s.error.message);
+    if (o.error) throw new Error(o.error.message);
+    for (const x of s.data ?? []) ships.set(x.id, { order_no: x.order_no, awb: x.awb });
+    for (const x of o.data ?? []) if (x.shipment_id) shop.set(x.shipment_id, x);
   }
 
-  let keep: Set<string> | null = null;
-  if (f.sku || f.category) {
-    keep = new Set(items.filter((i) => (!f.sku || i.sku === f.sku) && (!f.category || i.category === f.category)).map((i) => i.shipmentId));
-  }
-
-  let external: ExternalSale[] = [];
-  if (!f.demo && !f.courierId && !f.carrier) {
-    let q = system.from("external_sales").select("*").gte("sale_date", f.from).lte("sale_date", f.to).limit(50_000);
-    if (f.state) q = q.eq("state", f.state);
-    if (f.customer) q = q.eq("customer", f.customer);
-    if (f.payment) q = q.eq("payment_type", f.payment);
-    if (f.sku) q = q.eq("sku", f.sku);
-    if (f.category) q = q.eq("category", f.category);
-    const { data } = await q;
-    const { data: app } = await system.from("app_settings").select("default_gst_percent").maybeSingle();
-    external = (data ?? []).map((e) => ({
-      orderNo: e.order_no,
-      day: e.sale_date,
-      customer: e.customer,
-      state: e.state,
-      city: e.city,
-      paymentType: (e.payment_type as "PREPAID" | "COD" | null) ?? null,
-      sku: e.sku,
-      product: e.product,
-      category: e.category,
-      qty: e.qty,
-      value: Number(e.value),
-      valuesIncludeGst: e.values_include_gst,
-      gstPercent: Number(e.gst_percent ?? app?.default_gst_percent ?? 18),
-      cost: numOrNull(e.cost),
-    }));
-  }
-
-  const { data: oc } = await system.from("other_costs").select("month, category, amount").gte("month", `${f.from.slice(0, 7)}-01`).lte("month", f.to);
-  return {
-    facts: keep ? facts.filter((x) => keep!.has(x.shipmentId)) : facts,
-    items: keep ? items.filter((i) => keep!.has(i.shipmentId) && (!f.sku || i.sku === f.sku) && (!f.category || i.category === f.category)) : items,
-    external,
-    // Overheads belong to the business, not to a courier / product / region slice.
-    otherCosts: f.courierId || f.carrier || f.sku || f.category || f.state || f.customer || f.payment ? [] : (oc ?? []).map((c) => ({ month: c.month, category: c.category, amount: Number(c.amount) })),
-  };
+  return facts.map((r) => {
+    const id = String(r.shipment_id);
+    const payer = courier((r.payer_id as string | null) ?? null);
+    const tracked = courier((r.courier_id as string | null) ?? null);
+    const gstPct = num(r.gst_percent) || 18;
+    const so = shop.get(id);
+    let selling: OrderFact["selling"];
+    if (so) {
+      const total = num(so.total);
+      const shipping = num(so.shipping_charged);
+      // Before the sync filled tax_total: GST worked out from the default rate (prices include GST in India).
+      const gst = so.tax_total !== null ? num(so.tax_total) : r2((total * gstPct) / (100 + gstPct));
+      selling = { source: "shopify", sellingPrice: so.subtotal !== null ? num(so.subtotal) : r2(total - shipping), discount: num(so.discount), shippingCharged: shipping, gstCollected: gst, finalOrderValue: total, chargedAtOrder: so.original_total !== null ? num(so.original_total) : total };
+    } else {
+      // No Shopify order: the shipment's order value (with or without GST, as recorded) and the
+      // shipping fee the customer paid (Shipway imports).
+      const value = num(r.order_value);
+      const incl = Boolean(r.values_include_gst);
+      const gst = incl ? r2((value * gstPct) / (100 + gstPct)) : r2((value * gstPct) / 100);
+      const final = incl ? value : r2(value + gst);
+      const shipping = num(r.customer_shipping_fee);
+      selling = { source: "shipment", sellingPrice: r2(Math.max(0, final - shipping)), discount: 0, shippingCharged: shipping, gstCollected: gst, finalOrderValue: final, chargedAtOrder: final };
+    }
+    const basis = ((r.cost_basis as string) ?? "NONE") as Basis;
+    const explicitGst = num(r.gst_on_charges);
+    return {
+      shipmentId: id,
+      orderNo: ships.get(id)?.order_no ?? null,
+      awb: ships.get(id)?.awb ?? null,
+      day: String(r.day),
+      customer: (r.customer as string | null) ?? null,
+      state: (r.state as string | null) ?? null,
+      postalCode: (r.postal_code as string | null) ?? null,
+      carrier: carriedBy((r.carrier_name as string | null) ?? null, tracked?.name ?? null) ?? "No courier",
+      paymentType: r.payment_type === "COD" ? "COD" : "PREPAID",
+      status: String(r.status),
+      weightKg: num(r.weight_kg),
+      selling,
+      charges: {
+        freight: num(r.freight),
+        cod: num(r.cod_charge),
+        rto: num(r.rto_charge),
+        reverse: num(r.reverse_charge),
+        weightDiscrepancy: num(r.weight_discrepancy),
+        fuel: num(r.fuel),
+        other: num(r.other_charge),
+        gst: explicitGst,
+        basis,
+        // Quoted / estimated rates from Delhivery or Ekart already include GST. Actual charges
+        // (charges reports) are taken as before GST unless the report has a GST column.
+        includeGst: explicitGst === 0 && basis !== "ACTUAL" && basis !== "NONE" && GST_INCLUSIVE_RATES.has(payer?.adapter_key ?? ""),
+      },
+    };
+  });
 }
 
-function toFact(r: Record<string, unknown>): ShipmentFact {
-  return {
-    shipmentId: String(r.shipment_id),
-    day: String(r.day),
-    month: String(r.month),
-    courierId: (r.courier_id as string | null) ?? null,
-    payerId: (r.payer_id as string | null) ?? null,
-    carrierName: (r.carrier_name as string | null) ?? null,
-    state: (r.state as string | null) ?? null,
-    city: (r.city as string | null) ?? null,
-    postalCode: (r.postal_code as string | null) ?? null,
-    customer: (r.customer as string | null) ?? null,
-    paymentType: r.payment_type === "COD" ? "COD" : "PREPAID",
-    status: String(r.status),
-    orderValue: num(r.order_value),
-    valuesIncludeGst: Boolean(r.values_include_gst),
-    gstPercent: num(r.gst_percent),
-    weightKg: num(r.weight_kg),
-    units: num(r.units),
-    productCost: num(r.product_cost),
-    productCostKnown: Boolean(r.product_cost_known),
-    freight: num(r.freight),
-    codCharge: num(r.cod_charge),
-    fuel: num(r.fuel),
-    gstOnCharges: num(r.gst_on_charges),
-    weightDiscrepancy: num(r.weight_discrepancy),
-    rtoCharge: num(r.rto_charge),
-    reverseCharge: num(r.reverse_charge),
-    otherCharge: num(r.other_charge),
-    costBasis: (r.cost_basis as ShipmentFact["costBasis"]) ?? "NONE",
-    bookingPrice: numOrNull(r.booking_price),
-    bookingCheapestPrice: numOrNull(r.booking_cheapest_price),
-    rtoReason: (r.rto_reason as string | null) ?? null,
-    codStatus: (r.cod_status as string | null) ?? null,
-    codAmount: numOrNull(r.cod_amount),
-    collectedAt: (r.collected_at as string | null) ?? null,
-    remittedAt: (r.remitted_at as string | null) ?? null,
-    remittedAmount: numOrNull(r.remitted_amount),
-  };
+/** Orders with every charge worked out, after all filters (page and exports use the same rows). */
+export async function loadOrderRows(system: Db, f: AnalyticsFilters, status: Bucket | null): Promise<{ rows: OrderRow[]; settings: ChargeSettings }> {
+  const [facts, settings] = await Promise.all([loadDeliveryFacts(system, f), loadChargeSettings(system)]);
+  const rows = facts.map((x) => computeOrder(x, settings)).filter((r): r is OrderRow => r !== null && (!status || r.bucket === status));
+  rows.sort((a, b) => b.day.localeCompare(a.day) || String(b.orderNo).localeCompare(String(a.orderNo)));
+  return { rows, settings };
 }
 
 /** Rebuild the fact tables now (after uploads); pg_cron also does it every 30 minutes. */

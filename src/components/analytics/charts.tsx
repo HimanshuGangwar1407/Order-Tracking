@@ -7,10 +7,10 @@ import { CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, Responsive
 
 /**
  * Analytics charts. Palette (validated reference palette, light mode): categorical slots in fixed
- * order (blue, orange, aqua); sequential = one blue ramp. Thin marks, 2px lines, recessive grid,
+ * order (blue, orange, aqua, yellow, magenta, green, violet); sequential = one blue ramp. Thin marks, 2px lines, recessive grid,
  * hover tooltips; a legend whenever two series are shown. Text uses ink colours, never series colours.
  */
-const SERIES = ["#257de0", "#f47230", "#00b894"];
+const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"];
 const INK = "#191919";
 const INK_2 = "#666666";
 const GRID = "#e7e7e7";
@@ -24,6 +24,7 @@ export { fmt, type Formatter };
 const axisLabel = (format: Formatter) => (v: number) => {
   if (format === "pct") return `${v}%`;
   if (format === "int") return Math.round(v).toLocaleString("en-IN");
+  if (format === "kg") return `${v} kg`;
   const sign = v < 0 ? "-" : "";
   const a = Math.abs(v);
   return `${sign}₹${a >= 100000 ? `${Math.round(a / 1000)}k` : Math.round(a).toLocaleString("en-IN")}`;
@@ -79,8 +80,12 @@ export function TrendChart({ data, series, format, ariaLabel }: { data: Record<s
 }
 
 /** Two or three parts of a whole (e.g. prepaid vs COD), labelled directly and in a legend. */
-export function SplitDonut({ parts, format, ariaLabel }: { parts: { name: string; value: number }[]; format: Formatter; ariaLabel: string }) {
-  const shown = parts.filter((p) => p.value > 0).slice(0, 3);
+export function SplitDonut({ parts, format, ariaLabel, max = 3 }: { parts: { name: string; value: number }[]; format: Formatter; ariaLabel: string; max?: number }) {
+  // Colour follows the part (its place in `parts`), not its rank: a zero part doesn't repaint the others.
+  const shown = parts
+    .map((p, i) => ({ ...p, color: SERIES[i % SERIES.length]! }))
+    .filter((p) => p.value > 0)
+    .slice(0, Math.min(max, SERIES.length));
   const total = shown.reduce((n, p) => n + p.value, 0);
   if (!total) return <Empty />;
   return (
@@ -89,8 +94,8 @@ export function SplitDonut({ parts, format, ariaLabel }: { parts: { name: string
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie data={shown} dataKey="value" nameKey="name" innerRadius="60%" outerRadius="100%" stroke="#fff" strokeWidth={2} isAnimationActive={false}>
-              {shown.map((p, i) => (
-                <Cell key={p.name} fill={SERIES[i]} />
+              {shown.map((p) => (
+                <Cell key={p.name} fill={p.color} />
               ))}
             </Pie>
             <Tooltip content={(p) => <Tip active={p.active} payload={p.payload as never} label="" format={format} />} />
@@ -98,9 +103,9 @@ export function SplitDonut({ parts, format, ariaLabel }: { parts: { name: string
         </ResponsiveContainer>
       </div>
       <ul className="space-y-1 text-sm">
-        {shown.map((p, i) => (
+        {shown.map((p) => (
           <li key={p.name} className="flex items-center gap-2" style={{ color: INK }}>
-            <span className="inline-block size-2.5 rounded-sm" style={{ background: SERIES[i] }} aria-hidden />
+            <span className="inline-block size-2.5 rounded-sm" style={{ background: p.color }} aria-hidden />
             {p.name}: <strong className="tabular-nums">{fmt(p.value, format)}</strong> <span className="text-slate-500">({Math.round((p.value / total) * 100)}%)</span>
           </li>
         ))}

@@ -20,6 +20,11 @@ const ORDER_FIELDS = /* GraphQL */ `
   currentSubtotalPriceSet { shopMoney { amount } }
   currentTotalPriceSet { shopMoney { amount currencyCode } }
   totalOutstandingSet { shopMoney { amount } }
+  currentTotalDiscountsSet { shopMoney { amount } }
+  currentShippingPriceSet { shopMoney { amount } }
+  currentTotalTaxSet { shopMoney { amount } }
+  totalPriceSet { shopMoney { amount } }
+  taxesIncluded
   customer { firstName lastName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } }
   shippingAddress { name firstName lastName phone address1 address2 city province zip countryCodeV2 }
   lineItems(first: 100) {

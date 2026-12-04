@@ -17,6 +17,7 @@ export type Database = {
       app_settings: {
         Row: {
           brand_color: string
+          charges_gst_percent: number
           cod_remittance_days: number
           company_address: string | null
           company_email: string | null
@@ -25,6 +26,9 @@ export type Database = {
           company_website: string | null
           default_gst_percent: number
           default_sla_days: number
+          delivery_cost_alert_percent: number
+          gateway_fee_percent: number
+          gateway_fixed_fee: number
           gstin: string | null
           id: boolean
           import_backfill_days: number
@@ -32,6 +36,7 @@ export type Database = {
           no_scan_hours: number
           polling_interval_minutes: number
           sales_can_see_costs: boolean
+          shopify_fee_percent: number
           support_email: string | null
           timezone: string
           updated_at: string
@@ -39,6 +44,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           brand_color?: string
+          charges_gst_percent?: number
           cod_remittance_days?: number
           company_address?: string | null
           company_email?: string | null
@@ -47,6 +53,9 @@ export type Database = {
           company_website?: string | null
           default_gst_percent?: number
           default_sla_days?: number
+          delivery_cost_alert_percent?: number
+          gateway_fee_percent?: number
+          gateway_fixed_fee?: number
           gstin?: string | null
           id?: boolean
           import_backfill_days?: number
@@ -54,12 +63,14 @@ export type Database = {
           no_scan_hours?: number
           polling_interval_minutes?: number
           sales_can_see_costs?: boolean
+          shopify_fee_percent?: number
           support_email?: string | null
           timezone?: string
           updated_at?: string
         }
         Update: {
           brand_color?: string
+          charges_gst_percent?: number
           cod_remittance_days?: number
           company_address?: string | null
           company_email?: string | null
@@ -68,6 +79,9 @@ export type Database = {
           company_website?: string | null
           default_gst_percent?: number
           default_sla_days?: number
+          delivery_cost_alert_percent?: number
+          gateway_fee_percent?: number
+          gateway_fixed_fee?: number
           gstin?: string | null
           id?: boolean
           import_backfill_days?: number
@@ -75,6 +89,7 @@ export type Database = {
           no_scan_hours?: number
           polling_interval_minutes?: number
           sales_can_see_costs?: boolean
+          shopify_fee_percent?: number
           support_email?: string | null
           timezone?: string
           updated_at?: string
@@ -1723,6 +1738,7 @@ export type Database = {
           created_at: string
           currency: string
           customer_name: string | null
+          discount: number | null
           email: string | null
           financial_status: string | null
           fulfillment_error: string | null
@@ -1733,18 +1749,22 @@ export type Database = {
           note: string | null
           order_number: number | null
           ordered_at: string
+          original_total: number | null
           payment_gateways: string[]
           payment_type: string
           phone: string | null
           postal_code: string | null
           raw: Json | null
           shipment_id: string | null
+          shipping_charged: number | null
           shopify_id: number
           shopify_updated_at: string
           state: string | null
           subtotal: number | null
           synced_at: string
           tags: string[]
+          tax_total: number | null
+          taxes_included: boolean | null
           total: number
           total_weight_kg: number | null
           updated_at: string
@@ -1760,6 +1780,7 @@ export type Database = {
           created_at?: string
           currency?: string
           customer_name?: string | null
+          discount?: number | null
           email?: string | null
           financial_status?: string | null
           fulfillment_error?: string | null
@@ -1770,18 +1791,22 @@ export type Database = {
           note?: string | null
           order_number?: number | null
           ordered_at: string
+          original_total?: number | null
           payment_gateways?: string[]
           payment_type: string
           phone?: string | null
           postal_code?: string | null
           raw?: Json | null
           shipment_id?: string | null
+          shipping_charged?: number | null
           shopify_id: number
           shopify_updated_at: string
           state?: string | null
           subtotal?: number | null
           synced_at?: string
           tags?: string[]
+          tax_total?: number | null
+          taxes_included?: boolean | null
           total?: number
           total_weight_kg?: number | null
           updated_at?: string
@@ -1796,6 +1821,7 @@ export type Database = {
           created_at?: string
           currency?: string
           customer_name?: string | null
+          discount?: number | null
           email?: string | null
           financial_status?: string | null
           fulfillment_error?: string | null
@@ -1806,18 +1832,22 @@ export type Database = {
           note?: string | null
           order_number?: number | null
           ordered_at?: string
+          original_total?: number | null
           payment_gateways?: string[]
           payment_type?: string
           phone?: string | null
           postal_code?: string | null
           raw?: Json | null
           shipment_id?: string | null
+          shipping_charged?: number | null
           shopify_id?: number
           shopify_updated_at?: string
           state?: string | null
           subtotal?: number | null
           synced_at?: string
           tags?: string[]
+          tax_total?: number | null
+          taxes_included?: boolean | null
           total?: number
           total_weight_kg?: number | null
           updated_at?: string

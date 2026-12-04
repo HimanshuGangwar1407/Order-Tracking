@@ -7,7 +7,6 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { audit } from "@/server/audit/audit";
 import { ForbiddenError, requirePermission } from "@/server/auth/session";
 import { CHARGE_FIELDS, guessChargeMapping, parseChargesReport, type ChargeMapping } from "@/server/analytics/charges-report";
-import { parseSalesFile } from "@/server/analytics/imports";
 import { refreshAnalytics } from "@/server/analytics/load";
 import { readSpreadsheet } from "@/server/shipments/import";
 
@@ -92,31 +91,6 @@ export async function importChargesAction(courierId: string, form: FormData): Pr
     await audit(system, { actorId: user.id, action: "import.charges", entity: "shipment_charges", meta: { courier: courier.name, awbs: p.rows.length, matched, lines: lines.length } });
     revalidatePath("/analytics");
     return { ok: true, message: `Actual charges saved for ${matched} of ${p.rows.length} AWBs (${lines.length} charge lines)${matched < p.rows.length ? `; ${p.rows.length - matched} AWBs aren't in the app` : ""}.` };
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : "Import failed." };
-  }
-}
-
-/** Sales from another system (accounting / billing): counted in sales analytics, not shipped. */
-export async function importSalesAction(_prev: { ok: boolean; message: string } | null, form: FormData): Promise<{ ok: boolean; message: string }> {
-  const user = await admin();
-  if (!user) return { ok: false, message: NO };
-  try {
-    const t = await table(form);
-    const p = parseSalesFile(t.rows);
-    if (!p.rows.length) return { ok: false, message: p.problems[0] ?? "No sales rows found." };
-    const includeGst = form.get("values_include_gst") !== "off";
-    const gst = z.coerce.number().min(0).max(100).safeParse(form.get("gst_percent") || "");
-    const system = supabaseAdmin();
-    const rows = p.rows.map((r) => ({ ...r, values_include_gst: includeGst, gst_percent: gst.success ? gst.data : null, source_file: t.name.slice(0, 200) }));
-    for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await system.from("external_sales").upsert(rows.slice(i, i + 500), { onConflict: "order_no,sku" });
-      if (error) return { ok: false, message: error.message };
-    }
-    await refreshAnalytics(system);
-    await audit(system, { actorId: user.id, action: "import.sales", entity: "external_sales", meta: { rows: rows.length, file: t.name.slice(0, 100) } });
-    revalidatePath("/analytics");
-    return { ok: true, message: `${rows.length} sales line${rows.length === 1 ? "" : "s"} imported (same order + SKU updates the earlier line).${p.problems.length ? ` ${p.problems.slice(0, 3).join(" ")}` : ""}` };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Import failed." };
   }
