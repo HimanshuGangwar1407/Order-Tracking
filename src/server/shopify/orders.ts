@@ -24,6 +24,11 @@ export const shopifyOrderNodeSchema = z.looseObject({
   currentSubtotalPriceSet: money,
   currentTotalPriceSet: money,
   totalOutstandingSet: money,
+  currentTotalDiscountsSet: money,
+  currentShippingPriceSet: money,
+  currentTotalTaxSet: money,
+  totalPriceSet: money,
+  taxesIncluded: z.boolean().nullish(),
   customer: z.object({ firstName: str, lastName: str, defaultEmailAddress: z.object({ emailAddress: str }).nullish(), defaultPhoneNumber: z.object({ phoneNumber: str }).nullish() }).nullish(),
   shippingAddress: z.object({ name: str, firstName: str, lastName: str, phone: str, address1: str, address2: str, city: str, province: str, zip: str, countryCodeV2: str }).nullish(),
   lineItems: z
@@ -59,6 +64,13 @@ export interface ShopifyOrderRow {
   subtotal: number | null;
   total: number;
   cod_amount: number | null;
+  /** Selling side for delivery analytics: current values (after refunds / returns / edits). */
+  discount: number | null;
+  shipping_charged: number | null;
+  tax_total: number | null;
+  taxes_included: boolean | null;
+  /** Charged when the order was placed (gateway fees are on this). */
+  original_total: number | null;
   tags: string[];
   note: string | null;
   cancelled_at: string | null;
@@ -157,6 +169,11 @@ export function mapShopifyOrder(node: ShopifyOrderNode): { order: ShopifyOrderRo
       total,
       // What the courier collects: the amount still unpaid (all of it for a plain COD order).
       cod_amount: cod ? (outstanding !== null && outstanding > 0 ? outstanding : total) : null,
+      discount: amount(node.currentTotalDiscountsSet),
+      shipping_charged: amount(node.currentShippingPriceSet),
+      tax_total: amount(node.currentTotalTaxSet),
+      taxes_included: node.taxesIncluded ?? null,
+      original_total: amount(node.totalPriceSet),
       tags: node.tags ?? [],
       note: text(node.note),
       cancelled_at: text(node.cancelledAt),

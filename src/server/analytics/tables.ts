@@ -1,118 +1,229 @@
 import type { Column, Table } from "@/server/exports/formats";
-import { carriedBy } from "@/lib/couriers/carrier";
-import { cashFlow, computeMetrics, groupMetrics, productBreakdown, type GstMode, type Metrics } from "./metrics";
-import type { AnalyticsData } from "./load";
+import { BUCKET_LABEL, FORMULAS, groupBy, periodKey, periodLabel, PRICE_BANDS, priceBand, summarise, WEIGHT_SLABS, weightSlab, type Grain, type OrderRow, type Summary } from "./delivery";
 
-/** The analytics views that can be exported (and that the page shows as tables). */
-export const ANALYTICS_VIEWS = ["monthly", "products", "categories", "couriers", "carriers", "states", "customers", "payment", "rto_reasons", "pins", "cashflow"] as const;
+/**
+ * Delivery & selling-charge tables, shared by the Analytics page and its Excel / CSV exports so
+ * both always show the same numbers. No product cost or product margin anywhere.
+ */
+export const ANALYTICS_VIEWS = ["summary", "trend", "payment", "couriers", "states", "pins", "price_bands", "weight_slabs", "orders"] as const;
 export type AnalyticsView = (typeof ANALYTICS_VIEWS)[number];
 
 type Row = Record<string, unknown>;
 const col = (key: string, label: string, opts: Partial<Column<Row>> = {}): Column<Row> => ({ key, label, value: (r) => r[key] as string | number | null, ...opts });
-const money = (key: string, label: string) => col(key, label, { numeric: true });
+const num = (key: string, label: string) => col(key, label, { numeric: true });
 
-export const MONTH_LABEL = (m: string) => new Date(`${m.slice(0, 7)}-15T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
-
-/** Metric columns for group tables; cost columns only when the user may see costs. */
-function metricRow(m: Metrics, costs: boolean): Row {
-  const base: Row = { booked: m.bookedSales, delivered: m.deliveredSales, orders: m.orders, units: m.units, aov: m.aov, rto: m.rtoCount, rto_pct: m.rtoPct };
-  if (!costs) return base;
-  return { ...base, shipping: m.shippingSpend, cost_per_order: m.costPerOrder, ship_pct: m.shippingPctOfSales, return_cost: m.returnCost, product_cost: m.productCost, gross: m.grossProfit, net: m.netProfit, margin: m.marginPct, roi: m.roiPct };
-}
-function metricColumns(costs: boolean): Column<Row>[] {
-  const base = [money("booked", "Booked sales"), money("delivered", "Delivered sales"), col("orders", "Orders", { numeric: true }), col("units", "Units", { numeric: true }), money("aov", "Avg order value"), col("rto", "RTO", { numeric: true }), col("rto_pct", "RTO %", { numeric: true })];
-  if (!costs) return base;
-  return [...base, money("shipping", "Shipping spend"), money("cost_per_order", "Ship cost / order"), col("ship_pct", "Shipping % of sales", { numeric: true }), money("return_cost", "Return costs"), money("product_cost", "Product cost"), money("gross", "Gross profit"), money("net", "Net profit"), col("margin", "Margin %", { numeric: true }), col("roi", "ROI %", { numeric: true })];
+/** How a column's numbers are shown on the page. */
+const PCT_KEYS = new Set(["delivered_pct", "rto_pct", "cost_pct", "recovery_pct", "roi"]);
+const INT_KEYS = new Set(["orders", "delivered", "rto", "returned"]);
+const KG_KEYS = new Set(["weight"]);
+export function columnFormat(key: string): "inr" | "pct" | "int" | "kg" {
+  return PCT_KEYS.has(key) ? "pct" : INT_KEYS.has(key) ? "int" : KG_KEYS.has(key) ? "kg" : "inr";
 }
 
-/** One view as a table (for the page, CSV / Excel / PDF exports and scheduled emails). */
-export function analyticsTable(view: AnalyticsView, data: AnalyticsData, opts: { mode: GstMode; costs: boolean; courierName: (id: string) => string; subtitle: string }): Table<Row> {
-  const { facts, items, external, otherCosts } = data;
-  const sortDesc = (rows: Row[], k = "booked") => rows.sort((a, b) => Number(b[k] ?? 0) - Number(a[k] ?? 0));
-  const group = (by: Parameters<typeof groupMetrics>[4], byExt: Parameters<typeof groupMetrics>[5], label: string, labelOf: (k: string) => string = (k) => k, monthly = false): Table<Row> => ({
-    title: `Analytics by ${label}`,
-    subtitle: opts.subtitle,
-    rows: sortDesc(groupMetrics(facts, external, otherCosts, opts.mode, by, byExt, labelOf, monthly).map((g) => ({ key: g.key, name: g.label, ...metricRow(g.metrics, opts.costs) }))),
-    columns: [col("name", label[0]!.toUpperCase() + label.slice(1), { width: 1.6 }), ...metricColumns(opts.costs)],
-  });
+function groupRow(s: Summary): Row {
+  return {
+    orders: s.orders,
+    delivered_pct: s.deliveredPct,
+    rto_pct: s.rtoPct,
+    sales: s.sales,
+    cost: s.totalDeliveryCost,
+    cost_per_order: s.costPerOrder,
+    cost_per_kg: s.costPerKg,
+    cost_pct: s.deliveryCostPct,
+    selling_charges: s.totalSellingCharges,
+    net: s.netRealisation,
+    rto_loss: s.rtoLoss,
+    roi: s.roiPct,
+  };
+}
 
+export interface TableOpts {
+  subtitle: string;
+  grain: Grain;
+}
+
+/** One view as a table. `rows` are the orders after every filter (cancelled ones excluded). */
+export function analyticsTable(view: AnalyticsView, rows: OrderRow[], opts: TableOpts): Table<Row> {
+  const { subtitle } = opts;
+  const groups = (keyOf: (r: OrderRow) => string, labelOf?: (k: string) => string) => groupBy(rows, keyOf, labelOf);
   switch (view) {
-    case "monthly": {
-      const t = group((f) => f.month, (e) => `${e.day.slice(0, 7)}-01`, "month", MONTH_LABEL, true);
-      t.rows.sort((a, b) => String(a.key).localeCompare(String(b.key)));
-      const total = computeMetrics(facts, external, otherCosts, opts.mode);
-      t.rows.push({ key: "total", name: "Total", ...metricRow(total, opts.costs) });
-      return { ...t, title: "Monthly analytics" };
-    }
-    case "couriers":
-      return group((f) => f.payerId, null, "courier", (k) => (k === "—" ? "No courier" : opts.courierName(k)));
-    case "carriers":
-      // Who carried the parcel: a Delhivery parcel booked through Shipway counts for Delhivery.
-      return group((f) => carriedBy(f.carrierName, f.courierId ? opts.courierName(f.courierId) : null), null, "carrier", (k) => (k === "—" ? "No courier" : k));
-    case "states":
-      return group((f) => f.state, (e) => e.state, "state");
-    case "customers":
-      return group((f) => f.customer, (e) => e.customer, "customer");
-    case "payment":
-      return group((f) => f.paymentType, (e) => e.paymentType ?? "PREPAID", "payment", (k) => (k === "COD" ? "Cash on delivery" : "Prepaid"));
-    case "pins": {
-      const t = group((f) => f.postalCode, null, "PIN code");
-      t.rows = t.rows.filter((r) => Number(r.rto ?? 0) > 0).sort((a, b) => Number(b.rto) - Number(a.rto));
-      return { ...t, title: "RTO by PIN code" };
-    }
-    case "rto_reasons": {
-      const counts = new Map<string, number>();
-      for (const f of facts) if (f.status === "RTO_INITIATED" || f.status === "RTO_DELIVERED") counts.set(f.rtoReason ?? "Not recorded", (counts.get(f.rtoReason ?? "Not recorded") ?? 0) + 1);
-      return { title: "RTO reasons", subtitle: opts.subtitle, rows: [...counts].map(([reason, n]) => ({ reason, count: n })).sort((a, b) => b.count - a.count), columns: [col("reason", "Reason", { width: 2 }), col("count", "RTO shipments", { numeric: true })] };
-    }
-    case "products":
-    case "categories": {
-      const rows = productBreakdown(items, facts, external, opts.mode);
-      const byCat = view === "categories";
-      const merged = new Map<string, Row>();
-      for (const r of rows) {
-        const k = byCat ? r.category : r.sku;
-        const m = merged.get(k) ?? { key: k, name: byCat ? r.category : `${r.name} (${r.sku})`, category: r.category, units: 0, sales: 0, rto_units: 0, cost: 0, contribution: 0, costKnown: true };
-        m.units = Number(m.units) + r.units;
-        m.sales = Math.round((Number(m.sales) + r.sales) * 100) / 100;
-        m.rto_units = Number(m.rto_units) + r.rtoUnits;
-        if (r.cost === null) m.costKnown = false;
-        else {
-          m.cost = Math.round((Number(m.cost) + r.cost) * 100) / 100;
-          m.contribution = Math.round((Number(m.contribution) + (r.contribution ?? 0)) * 100) / 100;
-        }
-        merged.set(k, m);
-      }
-      const out = [...merged.values()].map((m) => ({ ...m, cost: m.costKnown ? m.cost : null, contribution: m.costKnown ? m.contribution : null }));
+    case "summary": {
+      const s = summarise(rows);
+      const line = (metric: string, value: number | null, how = "") => ({ metric, value, how });
       return {
-        title: byCat ? "Sales by category" : "Sales by product",
-        subtitle: opts.subtitle,
-        rows: sortDesc(out, "sales"),
-        columns: [
-          col("name", byCat ? "Category" : "Product", { width: 2 }),
-          ...(byCat ? [] : [col("category", "Category")]),
-          col("units", "Units", { numeric: true }),
-          money("sales", "Sales"),
-          col("rto_units", "Units returned (RTO)", { numeric: true }),
-          ...(opts.costs ? [money("cost", "Product cost (delivered)"), money("contribution", "Contribution (delivered sales − cost)")] : []),
+        title: "Summary",
+        subtitle,
+        rows: [
+          line("Total orders", s.orders, FORMULAS.orders),
+          line("Delivered", s.delivered, FORMULAS.delivered),
+          line("RTO", s.rto, FORMULAS.rto),
+          line("Returned (reverse pickup)", s.returned),
+          line("In transit", s.inTransit),
+          line("Lost / damaged", s.lost),
+          line("Total sales (selling price, ₹)", s.sales, FORMULAS.sales),
+          line("Discount (₹)", s.discount),
+          line("Shipping charged to customers (₹)", s.shippingCharged),
+          line("GST collected (₹)", s.gstCollected),
+          line("Final order value (₹)", s.finalOrderValue),
+          line("Forward freight (₹)", s.freight),
+          line("COD charges (₹)", s.codCharges),
+          line("RTO freight (₹)", s.rtoFreight),
+          line("Reverse freight (₹)", s.reverseFreight),
+          line("Other courier charges (₹)", s.otherCharges),
+          line("GST on courier charges (₹)", s.courierGst),
+          line("Total delivery cost (₹)", s.totalDeliveryCost, FORMULAS.totalDeliveryCost),
+          line("Payment gateway fees (₹)", s.gatewayFees),
+          line("Shopify fees (₹)", s.shopifyFees),
+          line("GST on gateway / Shopify fees (₹)", s.feesGst),
+          line("Total selling charges (₹)", s.totalSellingCharges, FORMULAS.totalSellingCharges),
+          line("Net realisation (₹)", s.netRealisation, FORMULAS.netRealisation),
+          line("Delivery cost %", s.deliveryCostPct, FORMULAS.deliveryCostPct),
+          line("Shipping recovery %", s.shippingRecoveryPct, FORMULAS.shippingRecoveryPct),
+          line("Delivery ROI %", s.roiPct, FORMULAS.roiPct),
+          line("Avg delivery cost per order (₹)", s.costPerOrder, FORMULAS.costPerOrder),
+          line("Avg delivery cost per delivered order (₹)", s.costPerDelivered, FORMULAS.costPerDelivered),
+          line("Avg delivery cost per kg (₹)", s.costPerKg, FORMULAS.costPerKg),
+          line("RTO loss (₹)", s.rtoLoss, FORMULAS.rtoLoss),
+          line("Orders with estimated charges", s.estimatedOrders),
+          line("Orders with no courier charges yet", s.noCostOrders),
         ],
+        columns: [col("metric", "Metric", { width: 2 }), num("value", "Value"), col("how", "How it's calculated", { width: 4 })],
       };
     }
-    case "cashflow": {
-      const rows = cashFlow(facts).map((r) => ({ name: MONTH_LABEL(r.month), key: r.month, ...r, ...(opts.costs ? {} : { courierSpend: undefined }) }));
+    case "trend": {
+      const g = groups((r) => periodKey(r.day, opts.grain)).sort((a, b) => a.key.localeCompare(b.key));
       return {
-        title: "Cash flow: COD and courier spend",
-        subtitle: opts.subtitle,
-        rows,
-        columns: [col("name", "Month"), money("codCollected", "COD collected"), money("codRemitted", "COD remitted"), money("codPending", "COD pending"), ...(opts.costs ? [money("courierSpend", "Spent on couriers")] : [])],
+        title: "Sales vs delivery cost",
+        subtitle,
+        rows: g.map((x) => ({ key: x.key, name: periodLabel(x.key, opts.grain), ...groupRow(x.summary) })),
+        columns: [col("name", opts.grain === "day" ? "Day" : opts.grain === "week" ? "Week" : "Month", { width: 1.4 }), num("orders", "Orders"), num("sales", "Sales (₹)"), num("cost", "Total delivery cost (₹)"), num("cost_pct", "Delivery cost %"), num("selling_charges", "Total selling charges (₹)"), num("net", "Net realisation (₹)"), num("roi", "Delivery ROI %")],
       };
     }
+    case "payment": {
+      const g = groups((r) => r.paymentType, (k) => (k === "COD" ? "COD" : "Prepaid")).sort((a, b) => a.key.localeCompare(b.key));
+      return {
+        title: "COD vs prepaid",
+        subtitle,
+        rows: g.map((x) => ({ key: x.key, name: x.label, ...groupRow(x.summary), charges_per_order: x.summary.sellingChargesPerOrder })),
+        columns: [col("name", "Payment"), num("orders", "Orders"), num("delivered_pct", "Delivered %"), num("rto_pct", "RTO %"), num("cost_per_order", "Delivery cost / order (₹)"), num("charges_per_order", "Selling charges / order (₹)"), num("cost_pct", "Delivery cost %"), num("rto_loss", "RTO loss (₹)"), num("roi", "Delivery ROI %")],
+      };
+    }
+    case "couriers": {
+      const g = groups((r) => r.carrier).sort((a, b) => b.summary.orders - a.summary.orders);
+      return {
+        title: "By courier",
+        subtitle,
+        rows: g.map((x) => ({ key: x.key, name: x.label, ...groupRow(x.summary) })),
+        columns: [col("name", "Courier (carried by)", { width: 1.4 }), num("orders", "Orders"), num("delivered_pct", "Delivered %"), num("rto_pct", "RTO %"), num("cost_per_order", "Avg cost / order (₹)"), num("cost_per_kg", "Cost / kg (₹)"), num("cost", "Total delivery cost (₹)"), num("rto_loss", "RTO loss (₹)"), num("roi", "Delivery ROI %")],
+      };
+    }
+    case "states":
+    case "pins": {
+      const pins = view === "pins";
+      const g = groups((r) => (pins ? r.postalCode : r.state) || "—").sort((a, b) => b.summary.orders - a.summary.orders);
+      return {
+        title: pins ? "By PIN code" : "By state",
+        subtitle,
+        rows: g.map((x) => ({ key: x.key, name: x.label, ...groupRow(x.summary) })),
+        columns: [col("name", pins ? "PIN code" : "State", { width: 1.4 }), num("orders", "Orders"), num("cost_per_order", "Avg delivery cost (₹)"), num("rto_pct", "RTO %"), num("rto_loss", "RTO loss (₹)"), num("roi", "Delivery ROI %")],
+      };
+    }
+    case "price_bands": {
+      const g = groups(priceBand, (k) => PRICE_BANDS.find((b) => b.key === k)!.label).sort((a, b) => a.key.localeCompare(b.key));
+      return {
+        title: "By selling price",
+        subtitle,
+        rows: g.map((x) => ({ key: x.key, name: x.label, ...groupRow(x.summary) })),
+        columns: [col("name", "Selling price band"), num("orders", "Orders"), num("sales", "Sales (₹)"), num("cost", "Total delivery cost (₹)"), num("cost_pct", "Delivery cost %"), num("rto_pct", "RTO %"), num("roi", "Delivery ROI %")],
+      };
+    }
+    case "weight_slabs": {
+      const g = groups(weightSlab, (k) => WEIGHT_SLABS.find((b) => b.key === k)!.label).sort((a, b) => a.key.localeCompare(b.key));
+      return {
+        title: "By weight",
+        subtitle,
+        rows: g.map((x) => ({ key: x.key, name: x.label, ...groupRow(x.summary), weight: x.summary.weightKg })),
+        columns: [col("name", "Weight slab"), num("orders", "Orders"), num("weight", "Total weight (kg)"), num("cost_per_order", "Avg cost / order (₹)"), num("cost_per_kg", "Cost / kg (₹)"), num("cost", "Total delivery cost (₹)")],
+      };
+    }
+    case "orders":
+      return { title: "Orders", subtitle, rows: rows.map(orderRecord), columns: ORDER_COLUMNS };
   }
 }
 
-const MONEY_KEYS = new Set(["booked", "delivered", "aov", "shipping", "cost_per_order", "return_cost", "product_cost", "gross", "net", "sales", "cost", "contribution", "codCollected", "codRemitted", "codPending", "courierSpend"]);
-const PCT_KEYS = new Set(["rto_pct", "ship_pct", "margin", "roi"]);
-/** How a column's numbers are shown. */
-export function columnFormat(key: string): "inr" | "pct" | "int" {
-  return MONEY_KEYS.has(key) ? "inr" : PCT_KEYS.has(key) ? "pct" : "int";
+/** One order with every charge column (page table and exports). */
+export function orderRecord(r: OrderRow): Row {
+  return {
+    key: r.shipmentId,
+    order: r.orderNo ?? r.awb ?? "—",
+    awb: r.awb,
+    date: r.day,
+    customer: r.customer,
+    state: r.state,
+    pin: r.postalCode,
+    courier: r.carrier,
+    payment: r.paymentType === "COD" ? "COD" : "Prepaid",
+    status: BUCKET_LABEL[r.bucket],
+    weight: r.weightKg,
+    selling: r.sellingPrice,
+    discount: r.discount,
+    shipping: r.shippingCharged,
+    gst_collected: r.gstCollected,
+    final: r.finalOrderValue,
+    freight: r.freight,
+    cod: r.codCharge,
+    rto_freight: r.rtoFreight,
+    reverse: r.reverseFreight,
+    other: r.otherCharges,
+    courier_gst: r.courierGst,
+    cost: r.totalDeliveryCost,
+    gateway: r.gatewayFee,
+    shopify: r.shopifyFee,
+    fees_gst: r.feesGst,
+    selling_charges: r.totalSellingCharges,
+    net: r.netRealisation,
+    cost_pct: r.deliveryCostPct,
+    roi: r.roiPct,
+    rto_loss: r.rtoLoss,
+    basis: r.basis === "NONE" ? "No charges yet" : r.estimated ? "Estimated" : r.basis === "ACTUAL" ? "Actual" : "Quoted at booking",
+    source: r.source === "shopify" ? "Shopify" : "Shipment",
+  };
 }
+
+export const ORDER_COLUMNS: Column<Row>[] = [
+  col("order", "Order"),
+  col("awb", "AWB"),
+  col("date", "Date"),
+  col("customer", "Customer", { width: 1.4 }),
+  col("state", "State"),
+  col("pin", "PIN"),
+  col("courier", "Courier"),
+  col("payment", "Payment"),
+  col("status", "Status"),
+  num("weight", "Weight (kg)"),
+  num("selling", "Selling price (₹)"),
+  num("discount", "Discount (₹)"),
+  num("shipping", "Shipping charged (₹)"),
+  num("gst_collected", "GST collected (₹)"),
+  num("final", "Final order value (₹)"),
+  num("freight", "Forward freight (₹)"),
+  num("cod", "COD charges (₹)"),
+  num("rto_freight", "RTO freight (₹)"),
+  num("reverse", "Reverse freight (₹)"),
+  num("other", "Other courier charges (₹)"),
+  num("courier_gst", "GST on courier charges (₹)"),
+  num("cost", "Total delivery cost (₹)"),
+  num("gateway", "Gateway fee (₹)"),
+  num("shopify", "Shopify fee (₹)"),
+  num("fees_gst", "GST on fees (₹)"),
+  num("selling_charges", "Total selling charges (₹)"),
+  num("net", "Net realisation (₹)"),
+  num("cost_pct", "Delivery cost %"),
+  num("roi", "Delivery ROI %"),
+  num("rto_loss", "RTO loss (₹)"),
+  col("basis", "Charges"),
+  col("source", "Selling data from"),
+];
+
+/** Views in the "export this view" workbook. */
+export const WORKBOOK_VIEWS: AnalyticsView[] = ["summary", "trend", "payment", "couriers", "states", "pins", "price_bands", "weight_slabs", "orders"];

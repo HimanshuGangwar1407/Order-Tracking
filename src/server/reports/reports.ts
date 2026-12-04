@@ -404,24 +404,25 @@ export const REPORTS: ReportDef[] = [
   {
     key: "analytics_monthly",
     title: "Monthly analytics summary",
-    description: "Per month: booked and delivered sales, orders, units, average order value, RTO %, shipping spend, return costs, product cost, gross and net profit, margin and ROI (values incl. GST).",
+    description: "Per month: orders, sales, total delivery cost, delivery cost %, total selling charges (courier charges, gateway and Shopify fees, GST), net realisation and Delivery ROI.",
     restricted: "analytics",
     async build(db, range) {
-      const { loadAnalytics } = await import("@/server/analytics/load");
+      const { loadOrderRows } = await import("@/server/analytics/load");
       const { analyticsTable } = await import("@/server/analytics/tables");
-      const { computeMetrics } = await import("@/server/analytics/metrics");
-      const data = await loadAnalytics(db, { from: range.from, to: range.to });
-      const { data: couriers } = await db.from("couriers").select("id, name");
-      const table = analyticsTable("monthly", data, { mode: "incl", costs: true, courierName: (id) => couriers?.find((c) => c.id === id)?.name ?? "Unknown", subtitle: `${range.from} to ${range.to} · values incl. GST` });
-      const m = computeMetrics(data.facts, data.external, data.otherCosts, "incl");
+      const { summarise } = await import("@/server/analytics/delivery");
+      const { rows } = await loadOrderRows(db, { from: range.from, to: range.to }, null);
+      const table = { ...analyticsTable("trend", rows, { subtitle: `${range.from} to ${range.to}`, grain: "month" }), title: "Monthly delivery & selling charges" };
+      const s = summarise(rows);
+      const pctText = (v: number | null) => (v === null ? "—" : `${v}%`);
       return {
         table,
         summary: [
-          { label: "Delivered sales", value: inr(m.deliveredSales) },
-          { label: "Shipping spend", value: inr(m.shippingSpend) },
-          { label: "Net profit", value: inr(m.netProfit) },
-          { label: "ROI", value: m.roiPct === null ? "—" : `${m.roiPct}%` },
-          { label: "RTO %", value: m.rtoPct === null ? "—" : `${m.rtoPct}%` },
+          { label: "Sales", value: inr(s.sales) },
+          { label: "Total delivery cost", value: inr(s.totalDeliveryCost) },
+          { label: "Total selling charges", value: inr(s.totalSellingCharges) },
+          { label: "Net realisation", value: inr(s.netRealisation) },
+          { label: "Delivery ROI", value: pctText(s.roiPct) },
+          { label: "RTO loss", value: inr(s.rtoLoss) },
         ],
       };
     },

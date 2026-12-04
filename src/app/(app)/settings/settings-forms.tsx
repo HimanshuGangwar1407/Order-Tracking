@@ -109,15 +109,42 @@ interface Rule {
   days: number;
 }
 
-export function AnalyticsSettingsForm({ defaultGst, salesCanSeeCosts }: { defaultGst: number; salesCanSeeCosts: boolean }) {
+export interface AnalyticsSettingsValues {
+  defaultGst: number;
+  salesCanSeeCosts: boolean;
+  gatewayFeePercent: number;
+  gatewayFixedFee: number;
+  shopifyFeePercent: number;
+  chargesGstPercent: number;
+  alertPercent: number;
+}
+
+export function AnalyticsSettingsForm({ values: v }: { values: AnalyticsSettingsValues }) {
   return (
     <ActionForm action={saveAnalyticsSettingsAction}>
-      <Field label="Default GST rate (%)" hint="Used to show values excl. GST when a product or order has no rate of its own.">
-        <TextInput name="default_gst_percent" type="number" min={0} max={100} step="0.01" defaultValue={defaultGst} required />
-      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Payment gateway fee (%)" hint="Charged on prepaid orders, e.g. Razorpay's rate.">
+          <TextInput name="gateway_fee_percent" type="number" min={0} max={100} step="0.01" defaultValue={v.gatewayFeePercent} required />
+        </Field>
+        <Field label="Gateway fixed fee (₹ per order)" hint="Added to every prepaid order's gateway fee.">
+          <TextInput name="gateway_fixed_fee" type="number" min={0} max={10000} step="0.01" defaultValue={v.gatewayFixedFee} required />
+        </Field>
+        <Field label="Shopify transaction fee (%)" hint="If your Shopify plan charges one on prepaid orders; else 0.">
+          <TextInput name="shopify_fee_percent" type="number" min={0} max={100} step="0.01" defaultValue={v.shopifyFeePercent} required />
+        </Field>
+        <Field label="GST on charges (%)" hint="Added to courier charges and to gateway / Shopify fees.">
+          <TextInput name="charges_gst_percent" type="number" min={0} max={100} step="0.01" defaultValue={v.chargesGstPercent} required />
+        </Field>
+        <Field label="Delivery cost alert (%)" hint="Orders whose delivery cost is above this % of the selling price are listed in Analytics.">
+          <TextInput name="delivery_cost_alert_percent" type="number" min={0} max={1000} step="0.1" defaultValue={v.alertPercent} required />
+        </Field>
+        <Field label="Default GST rate on sales (%)" hint="Used to work out the GST collected on orders without a Shopify order.">
+          <TextInput name="default_gst_percent" type="number" min={0} max={100} step="0.01" defaultValue={v.defaultGst} required />
+        </Field>
+      </div>
       <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="sales_can_see_costs" defaultChecked={salesCanSeeCosts} className="mt-0.5 size-4 accent-brand" />
-        <span>Sales users may see costs, shipping spend, profit and ROI in Analytics (otherwise they see sales and returns only).</span>
+        <input type="checkbox" name="sales_can_see_costs" defaultChecked={v.salesCanSeeCosts} className="mt-0.5 size-4 accent-brand" />
+        <span>Sales users may see Analytics (delivery and selling charges). Admin and Management always can.</span>
       </label>
       <SubmitButton>Save analytics settings</SubmitButton>
     </ActionForm>

@@ -47,10 +47,26 @@ export function toCsv<T>(table: Table<T>): string {
 }
 
 export async function toXlsx<T>(table: Table<T>): Promise<Uint8Array> {
+  return toXlsxWorkbook([table]);
+}
+
+/** Several tables in one workbook, one sheet each (sheet names made unique, max 31 characters). */
+export async function toXlsxWorkbook<T>(tables: Table<T>[]): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Order Tracking";
   wb.created = new Date();
-  const ws = wb.addWorksheet(table.title.slice(0, 31).replace(/[[\]*?/\\:]/g, " "));
+  const used = new Set<string>();
+  for (const table of tables) {
+    let name = table.title.slice(0, 31).replace(/[[\]*?/\\:]/g, " ");
+    for (let i = 2; used.has(name.toLowerCase()); i++) name = `${table.title.slice(0, 27).replace(/[[\]*?/\\:]/g, " ")} (${i})`;
+    used.add(name.toLowerCase());
+    addSheet(wb, name, table);
+  }
+  return new Uint8Array(await wb.xlsx.writeBuffer());
+}
+
+function addSheet<T>(wb: ExcelJS.Workbook, name: string, table: Table<T>) {
+  const ws = wb.addWorksheet(name);
   ws.columns = table.columns.map((c) => ({ header: c.label, key: c.key, width: Math.max(10, Math.min(60, (c.width ?? 1) * 16)) }));
   ws.getRow(1).font = { bold: true };
   ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } };
@@ -64,7 +80,6 @@ export async function toXlsx<T>(table: Table<T>): Promise<Uint8Array> {
     ws.addRow(values);
   }
   if (table.rows.length) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: table.columns.length } };
-  return new Uint8Array(await wb.xlsx.writeBuffer());
 }
 
 // PDF uses the standard Helvetica font (WinAnsi): replace characters it can't draw.
