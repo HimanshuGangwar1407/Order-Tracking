@@ -20,9 +20,9 @@ const RUN = randomBytes(4).toString("hex");
 const PASSWORD = `Pages-${randomBytes(12).toString("base64url")}`;
 
 /** Pages every signed-in user can open. */
-const ALL_PAGES = ["/dashboard", "/shipments", "/track", "/exceptions", "/trace", "/cod-remittance", "/cod-remittance?tab=remittances", "/cod-remittance?tab=pending", "/cod-remittance?tab=reconciliation", "/cod-returns", "/reports", "/send", "/analytics", "/analytics?preset=today", "/analytics?preset=7d&grain=day", "/analytics?preset=this_month&payment=COD", "/analytics?preset=last_month&status=RTO", "/analytics?preset=custom&from=2026-10-01&to=2026-12-04&grain=month", "/shipments?carrier=Delhivery", "/shopify-orders", "/shopify-orders?status=all&payment=COD", "/send?shopify_order=00000000-0000-4000-8000-000000000000"];
+const ALL_PAGES = ["/dashboard", "/shipments", "/track", "/exceptions", "/trace", "/cod-remittance", "/cod-remittance?tab=remittances", "/cod-remittance?tab=pending", "/cod-remittance?tab=reconciliation", "/cod-returns", "/reports", "/send", "/analytics", "/analytics?preset=today", "/analytics?preset=7d&grain=day", "/analytics?preset=this_month&payment=COD", "/analytics?preset=last_month&status=RTO", "/analytics?channel=WEBSITE&costdate=order", "/analytics?channel=DIRECT&show=address", "/analytics/data-check", "/analytics/data-check?tab=matched", "/analytics/data-check?tab=fulfilled", "/analytics/data-check?tab=duplicates", "/analytics?preset=custom&from=2026-10-01&to=2026-12-04&grain=month", "/shipments?carrier=Delhivery", "/shopify-orders", "/shopify-orders?status=all&payment=COD", "/send?shopify_order=00000000-0000-4000-8000-000000000000"];
 /** Admin-only pages (Management is redirected to /dashboard). */
-const ADMIN_PAGES = ["/send/bulk", "/settings/pickup-addresses", "/analytics/import", "/shipments/new", "/cod-remittance/upload", "/cod-remittance/bank", "/couriers", "/notifications", "/settings", "/users", "/settings/integrations/shopify", "/settings/boxes"];
+const ADMIN_PAGES = ["/send/bulk", "/settings/pickup-addresses", "/analytics/import", "/analytics/products", "/analytics/sync", "/shipments/new", "/cod-remittance/upload", "/cod-remittance/bank", "/couriers", "/notifications", "/settings", "/users", "/settings/integrations/shopify", "/settings/boxes"];
 /** Management can read these too. */
 const AUDIT_PAGES = ["/audit"];
 

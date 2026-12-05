@@ -267,18 +267,28 @@ Notes:
   weight slab / state / PIN, and a searchable, sortable order-level table. `/analytics/import` = courier charges
   report only. `/settings/products`, `/settings/costs` and the "sales from another system" import were removed;
   `products.cost_price/selling_price`, `other_costs`, `external_sales` stay in the DB, unused.
-- Code: `src/server/analytics/delivery.ts` (pure: `computeOrder`, `summarise`, `groupBy`, bands, slabs, insights,
-  FORMULAS; hand-checked in `delivery.test.ts`), `load.ts` (`loadOrderRows` for page + exports), `tables.ts`
-  (views shared by page and Excel/CSV), `filters.ts` (Today / 7d / 30d default / this / last month / custom, courier,
-  payment, state, order status, chart grain).
-- Rules: one order = one non-cancelled shipment. Selling side from the linked Shopify order's *current* values
-  (`shopify_orders.subtotal/discount/shipping_charged/tax_total/total/original_total`, migration
-  `20261204000001_delivery_analytics`, applied 2026-12-04), else the shipment's declared value. RTO and lost count as
-  ₹0 sales; a reverse charge marks a customer return. RTO freight missing on an RTO → assumed = forward freight
-  (Estimated). GST on courier charges: explicit GST lines, else taken out of Delhivery/Ekart quoted or estimated rates
-  (they include GST), else added at `app_settings.charges_gst_percent`. Gateway + Shopify fees (prepaid only, on the
-  amount charged at order) + GST from `app_settings` (gateway defaults to 0 % at the user's choice). Delivery ROI uses the
-  user's formula `(Net realisation − TSC) ÷ TSC`.
+- **Correct data sources (branch `fix/analytics-correct-data-sources`, 2026-12-05; audit: `ANALYTICS_AUDIT.md`).**
+  Every order is one channel: WEBSITE = a Shopify order (sales from Shopify only, *as ordered*: `gross_sales`,
+  `discounts_ordered`, `shipping_ordered`; refunds from `shopify_refunds` on the refund date; cancelled / `is_test`
+  left out) or DIRECT = a courier shipment with no Shopify order (sales = declared value). Delivery data from the
+  linked courier shipments only: forward (freight, COD, other, GST) and returns (RTO + GST, reverse + GST) kept apart.
+  Sales by order date, refunds by refund date, courier costs by shipment date (`costdate=order` toggle), IST.
+  Net realisation = net sales − refunds − RTO value not received − forward cost − return charges − fees.
+- Matching (`matching.ts`, saved in `order_links`, many shipments → one order): AWB on a Shopify fulfillment →
+  order reference (`#`, Shipway's `_n`, Shopify id) → PROBABLE (phone last 10 + PIN + ±7 days + ±₹5, needs
+  confirming). `manual` links are never overwritten. Duplicates: same AWB twice (counted once), order booked twice.
+- `jobs.ts`: `discoverFulfillmentShipments` adds Delhivery / Ekart AWBs from Shopify fulfillments (source
+  `fulfillment`, checked with the courier's tracking first; unknown AWBs skipped for 24 h). Delhivery tracking
+  fills consignee / invoice / COD / order ref (fields observed live, `delhiveryConsignee`). `sync.ts`
+  `analyticsSync` (discovery, estimates for shipments without charges, PIN lookups via Ekart, matching, log in
+  `analytics_sync_log`) runs inside the import-shipments pg_cron (every 15 min) and from Rebuild (`/analytics/sync`).
+- Pages: `/analytics` (sections Sales / Forward delivery cost / Returns / Result, channel filter, cards open the
+  orders behind them via `show=`, address badge + Shopify-vs-courier view), `/analytics/data-check` (matched,
+  probable, unmatched, fulfilled-no-shipment, duplicates), `/analytics/products` (phone-order description → SKU,
+  `product_mappings`), `/analytics/sync`. Code: `model.ts` (pure, hand-checked in `model.test.ts`), `address.ts`,
+  `load.ts` (`loadAnalytics`), `view.ts` (page + export), `tables.ts`, `filters.ts`. Migration
+  `20261204000002_order_channels` (applied 2026-12-04).
+- Shipway hides consignee name / phone / address (`xxxx`): address checks use PIN, city, state for those.
 - Fact tables: materialised views `analytics_shipment_facts` / `analytics_item_facts` (no RLS: read only with the
   service role after a permission check), refreshed by pg_cron `refresh-analytics` (*/30) and after uploads
   (`refresh_analytics()`).

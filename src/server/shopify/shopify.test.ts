@@ -5,7 +5,7 @@ import { normalizeShopDomain, readShopifyConfig, shopifyEnvStatus, webhookSignin
 import { serviceMode } from "@/server/shipping/rank";
 import { quoteCacheKey } from "@/server/shipping/quote-cache";
 import { fulfillmentInput } from "./fulfill";
-import { cleanPhone, isCodGateway, mapShopifyOrder, orderNoCandidates, shippingState, shopifyOrderNodeSchema, weightKg } from "./orders";
+import { cleanPhone, isCodGateway, mapShopifyOrder, orderNoCandidates, orderNumberFromReference, shippingState, shopifyOrderNodeSchema, weightKg } from "./orders";
 import { missingScopes } from "./setup";
 import { syncQuery, syncShopifyOrders } from "./sync";
 import { verifyShopifyHmac, webhookOrderId } from "./webhook";
@@ -36,9 +36,32 @@ describe("Shopify order mapping", () => {
     // 2 × 1.1 kg + 1 × 0.15 kg; the gift card needs no shipping and is left out.
     expect(order.total_weight_kg).toBe(2.35);
     expect(items).toEqual([
-      { shopify_line_id: 11, product_title: "Dutchcal Gold", variant_title: "1 L", sku: "DCG-1L", quantity: 2, unit_price: 599, unit_weight_kg: 1.1 },
-      { shopify_line_id: 12, product_title: "Measuring cup", variant_title: null, sku: "CUP", quantity: 1, unit_price: 200, unit_weight_kg: 0.15 },
+      { shopify_line_id: 11, product_title: "Dutchcal Gold", variant_title: "1 L", sku: "DCG-1L", quantity: 2, unit_price: 599, unit_weight_kg: 1.1, fulfilled_qty: null, current_qty: null },
+      { shopify_line_id: 12, product_title: "Measuring cup", variant_title: null, sku: "CUP", quantity: 1, unit_price: 200, unit_weight_kg: 0.15, fulfilled_qty: null, current_qty: null },
     ]);
+  });
+
+  it("analytics fields: as-ordered gross / discounts / shipping, test flag, fulfillment AWBs, refunds on their own date", () => {
+    const node = orderNode({
+      test: false,
+      totalDiscountsSet: { shopMoney: { amount: "100.0" } },
+      totalShippingPriceSet: { shopMoney: { amount: "49.0" } },
+      fulfillments: [{ createdAt: "2026-12-02T08:00:00Z", trackingInfo: [{ number: "5980 7310004163", company: "Delhivery" }, { number: null, company: "x" }] }],
+      refunds: [{ id: "gid://shopify/Refund/77", createdAt: "2026-12-10T09:00:00Z", note: "Damaged", totalRefundedSet: { shopMoney: { amount: "599.0" } }, refundLineItems: { nodes: [{ quantity: 1, subtotalSet: { shopMoney: { amount: "599.0" } }, lineItem: { id: "gid://shopify/LineItem/11", sku: "DCG-1L", title: "Dutchcal Gold" } }] } }],
+      lineItems: { nodes: [{ id: "gid://shopify/LineItem/11", title: "Dutchcal Gold", variantTitle: "1 L", sku: "DCG-1L", quantity: 2, currentQuantity: 1, unfulfilledQuantity: 0, requiresShipping: true, originalUnitPriceSet: { shopMoney: { amount: "599.0" } }, weight: null }, { id: "gid://shopify/LineItem/13", title: "Gift card", variantTitle: null, sku: null, quantity: 1, requiresShipping: false, originalUnitPriceSet: { shopMoney: { amount: "100.0" } }, weight: null }] },
+    });
+    const { order, items, refunds } = mapShopifyOrder(shopifyOrderNodeSchema.parse(node));
+    // Gross sales count every line, shippable or not: 2 × 599 + 100.
+    expect(order).toMatchObject({ is_test: false, gross_sales: 1298, discounts_ordered: 100, shipping_ordered: 49, fulfillment_awbs: ["59807310004163"], refunded_total: 599 });
+    expect(order.fulfillment_tracking).toEqual([{ awb: "59807310004163", company: "Delhivery", at: "2026-12-02T08:00:00Z" }]);
+    expect(items[0]).toMatchObject({ fulfilled_qty: 2, current_qty: 1 });
+    expect(refunds).toEqual([{ shopify_refund_id: 77, refunded_at: "2026-12-10T09:00:00Z", amount: 599, note: "Damaged", items: [{ shopify_line_id: 11, sku: "DCG-1L", product_title: "Dutchcal Gold", quantity: 1, amount: 599 }] }]);
+    expect(mapShopifyOrder(shopifyOrderNodeSchema.parse(orderNode({ test: true }))).order.is_test).toBe(true);
+  });
+
+  it("order references: #, bare, Shipway's _n suffix; anything else is not an order number", () => {
+    expect(["#1614", "1614", " 1614 ", "1688_538", "# 1614"].map(orderNumberFromReference)).toEqual([1614, 1614, 1614, 1688, 1614]);
+    expect(["INV-77", "", null, "1614-A", "12_34_56"].map(orderNumberFromReference)).toEqual([null, null, null, null, null]);
   });
 
   it("maps a prepaid order (no COD amount) and a partly paid COD order (collect what's outstanding)", () => {

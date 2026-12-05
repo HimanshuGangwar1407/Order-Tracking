@@ -1,7 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import Link from "next/link";
+import { Fragment, useMemo, useState } from "react";
 import clsx from "clsx";
 import { inputClasses } from "@/components/ui";
 import { fmt, type Formatter } from "@/lib/analytics-format";
@@ -12,25 +11,42 @@ export interface OrderTableColumn {
   label: string;
   format: Formatter | "text";
 }
+export interface AddressDetail {
+  status: string;
+  label: string;
+  problems: string[];
+  fields: { field: string; shopify: string | null; courier: string | null; result: string }[];
+}
 
 const PAGE = 50;
+/** Address badge colours: green verified / OK, amber minor, red mismatch / issues, grey missing. */
+const BADGE: Record<string, string> = {
+  VERIFIED: "bg-green-50 text-green-800 ring-green-200",
+  OK: "bg-green-50 text-green-800 ring-green-200",
+  MINOR: "bg-amber-50 text-amber-900 ring-amber-200",
+  MISMATCH: "bg-red-50 text-red-800 ring-red-200",
+  ISSUES: "bg-red-50 text-red-800 ring-red-200",
+  MISSING: "bg-slate-100 text-slate-700 ring-slate-200",
+};
+const FIELD_RESULT: Record<string, string> = { match: "text-green-700", minor: "text-amber-700", mismatch: "text-red-700 font-medium", missing: "text-slate-500" };
 
-/** Order-level charges: search, sort by any column, 50 rows a page. */
-export function OrdersTable({ rows, columns }: { rows: Record<string, Value>[]; columns: OrderTableColumn[] }) {
+/** Orders with every charge: search, sort by any column, 50 a page; the address badge opens Shopify vs courier. */
+export function OrdersTable({ rows, columns, addresses }: { rows: Record<string, Value>[]; columns: OrderTableColumn[]; addresses: Record<string, AddressDetail> }) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ key: string; desc: boolean }>({ key: "date", desc: true });
   const [page, setPage] = useState(0);
+  const [open, setOpen] = useState<string | null>(null);
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const hit = needle ? rows.filter((r) => ["order", "awb", "customer", "state", "pin", "courier", "status", "payment"].some((k) => String(r[k] ?? "").toLowerCase().includes(needle))) : rows;
+    const hit = needle ? rows.filter((r) => ["order", "awbs", "customer", "state", "couriers", "status", "payment", "channel", "address"].some((k) => String(r[k] ?? "").toLowerCase().includes(needle))) : rows;
     const dir = sort.desc ? -1 : 1;
     return [...hit].sort((a, b) => {
       const x = a[sort.key];
       const y = b[sort.key];
       if (x === y) return 0;
-      if (x === null || x === undefined) return 1; // empty values last, either way
-      if (y === null || y === undefined) return -1;
+      if (x === null || x === undefined || x === "") return 1;
+      if (y === null || y === undefined || y === "") return -1;
       return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * dir;
     });
   }, [rows, q, sort]);
@@ -55,7 +71,7 @@ export function OrdersTable({ rows, columns }: { rows: Record<string, Value>[]; 
               setQ(e.target.value);
               setPage(0);
             }}
-            placeholder="Order no., AWB, customer, state, PIN…"
+            placeholder="Order no., AWB, customer, state…"
             className={inputClasses}
           />
         </label>
@@ -64,7 +80,7 @@ export function OrdersTable({ rows, columns }: { rows: Record<string, Value>[]; 
         </p>
       </div>
       {slice.length ? (
-        <div className="max-h-[32rem] overflow-auto">
+        <div className="max-h-[36rem] overflow-auto">
           <table className="min-w-full text-left text-sm">
             <thead className="sticky top-0 z-10 bg-white text-xs text-slate-500">
               <tr>
@@ -84,25 +100,52 @@ export function OrdersTable({ rows, columns }: { rows: Record<string, Value>[]; 
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {slice.map((r) => (
-                <tr key={String(r.key)}>
-                  {columns.map((c, j) => {
-                    const v = r[c.key];
-                    const text = c.format === "text" ? (v ?? "—") : fmt(typeof v === "number" ? v : null, c.format);
-                    return (
-                      <td key={c.key} className={clsx("whitespace-nowrap py-1.5 pr-4", c.format !== "text" && "text-right tabular-nums", typeof v === "number" && v < 0 && "text-red-700")}>
-                        {j === 0 ? (
-                          <Link href={`/shipments/${String(r.key)}`} className="text-brand-700 hover:underline">
+              {slice.map((r) => {
+                const key = String(r.key);
+                const addr = addresses[key];
+                return (
+                  <Fragment key={key}>
+                    <tr>
+                      {columns.map((c) => {
+                        const v = r[c.key];
+                        if (c.key === "address") {
+                          return (
+                            <td key={c.key} className="whitespace-nowrap py-1.5 pr-4">
+                              {addr && addr.status !== "NONE" ? (
+                                <button type="button" onClick={() => setOpen(open === key ? null : key)} aria-expanded={open === key} className={clsx("rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset", BADGE[addr.status])}>
+                                  {addr.label}
+                                </button>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                          );
+                        }
+                        if (c.key === "basis") {
+                          return (
+                            <td key={c.key} className={clsx("whitespace-nowrap py-1.5 pr-4", v === "Estimated" ? "font-medium text-orange-700" : v === "Courier billed" ? "text-green-700" : "text-slate-600")}>
+                              {String(v ?? "—")}
+                            </td>
+                          );
+                        }
+                        const text = c.format === "text" ? (v || "—") : fmt(typeof v === "number" ? v : null, c.format);
+                        return (
+                          <td key={c.key} className={clsx("whitespace-nowrap py-1.5 pr-4", c.format !== "text" && "text-right tabular-nums", typeof v === "number" && v < 0 && "text-red-700", c.key === "match" && v && "font-medium text-amber-700")}>
                             {String(text)}
-                          </Link>
-                        ) : (
-                          String(text)
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    {open === key && addr ? (
+                      <tr className="bg-slate-50">
+                        <td colSpan={columns.length} className="px-3 py-3">
+                          <AddressCompare detail={addr} />
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -122,6 +165,44 @@ export function OrdersTable({ rows, columns }: { rows: Record<string, Value>[]; 
           </button>
         </nav>
       ) : null}
+    </div>
+  );
+}
+
+function AddressCompare({ detail }: { detail: AddressDetail }) {
+  if (!detail.fields.length)
+    return (
+      <div className="text-sm">
+        <p className="font-medium text-slate-900">{detail.label}</p>
+        <ul className="mt-1 list-disc pl-5 text-slate-700">
+          {detail.problems.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  return (
+    <div className="overflow-x-auto">
+      <table className="text-left text-sm">
+        <thead className="text-xs text-slate-500">
+          <tr>
+            <th className="py-1 pr-4 font-medium" />
+            <th className="py-1 pr-4 font-medium">Shopify (shipping address)</th>
+            <th className="py-1 pr-4 font-medium">Courier (consignee)</th>
+            <th className="py-1 font-medium">Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {detail.fields.map((f) => (
+            <tr key={f.field}>
+              <td className="py-1 pr-4 text-xs text-slate-500">{f.field}</td>
+              <td className="py-1 pr-4">{f.shopify ?? "—"}</td>
+              <td className="py-1 pr-4">{f.courier ?? "—"}</td>
+              <td className={clsx("py-1 text-xs", FIELD_RESULT[f.result])}>{f.result === "match" ? "Same" : f.result === "minor" ? "Spelt differently" : f.result === "mismatch" ? "Different" : "Missing"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

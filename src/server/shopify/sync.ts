@@ -39,7 +39,7 @@ export interface SaveOutcome {
  * shipment is linked to an imported shipment with the same order number (e.g. booked via Shipway).
  */
 export async function saveShopifyOrder(db: Db, node: ShopifyOrderNode, opts: { force?: boolean } = {}): Promise<SaveOutcome> {
-  const { order, items } = mapShopifyOrder(node);
+  const { order, items, refunds } = mapShopifyOrder(node);
   const { data: existing } = await db.from("shopify_orders").select("id, shopify_updated_at, shipment_id").eq("shopify_id", order.shopify_id).maybeSingle();
   if (existing && !opts.force && Date.parse(existing.shopify_updated_at) === Date.parse(order.shopify_updated_at)) {
     return { id: existing.id, created: false, changed: false };
@@ -56,6 +56,20 @@ export async function saveShopifyOrder(db: Db, node: ShopifyOrderNode, opts: { f
   if (items.length) {
     const { error: itemError } = await db.from("shopify_order_items").insert(items.map((i) => ({ ...i, order_id: saved.id })));
     if (itemError) throw new Error(`Saving items of ${order.name}: ${itemError.message}`);
+  }
+  // Refunds (analytics: negative on their own date). Re-saved with their line items each time.
+  for (const r of refunds) {
+    const { data: ref, error: refError } = await db
+      .from("shopify_refunds")
+      .upsert({ order_id: saved.id, shopify_refund_id: r.shopify_refund_id, refunded_at: r.refunded_at, amount: r.amount, note: r.note }, { onConflict: "shopify_refund_id" })
+      .select("id")
+      .single();
+    if (refError || !ref) throw new Error(`Saving refunds of ${order.name}: ${refError?.message ?? "unknown error"}`);
+    await db.from("shopify_refund_items").delete().eq("refund_id", ref.id);
+    if (r.items.length) {
+      const { error: riError } = await db.from("shopify_refund_items").insert(r.items.map((i) => ({ ...i, refund_id: ref.id })));
+      if (riError) throw new Error(`Saving refund items of ${order.name}: ${riError.message}`);
+    }
   }
   if (!saved.shipment_id) await linkByOrderNumber(db, [{ id: saved.id, name: order.name }]);
   return { id: saved.id, created: !existing, changed: true };

@@ -18,7 +18,7 @@ type ShipmentForIngest = Pick<
   Tables<"shipments">,
   "id" | "current_status" | "current_status_at" | "edd" | "awb" | "dispatched_at" | "ship_to_city" | "ship_to_country"
 > &
-  Partial<Pick<Tables<"shipments">, "ship_to_name" | "is_delayed" | "attempt_count">>;
+  Partial<Pick<Tables<"shipments">, "ship_to_name" | "is_delayed" | "attempt_count" | "ship_to_phone" | "ship_to_address1" | "ship_to_state" | "ship_to_postal_code" | "declared_value" | "cod_amount" | "source">>;
 
 /** Polling interval from Settings, cached for 5 minutes per server instance. */
 let intervalCache: { minutes: number; until: number } | null = null;
@@ -82,9 +82,24 @@ export async function ingestTrackingResult(
   );
 
   // Shipments added from just a tracking ID: take name/city from the courier when it reports them.
-  const fill: { ship_to_name?: string; ship_to_city?: string } = {};
-  if (result.consignee?.name && shipment.ship_to_name === null) fill.ship_to_name = result.consignee.name;
-  if (result.consignee?.city && !shipment.ship_to_city) fill.ship_to_city = result.consignee.city;
+  // Only blanks are filled: what a person entered or an import brought is never overwritten.
+  const fill: Partial<Pick<Tables<"shipments">, "ship_to_name" | "ship_to_city" | "ship_to_phone" | "ship_to_address1" | "ship_to_state" | "ship_to_postal_code" | "declared_value" | "cod_amount" | "payment_type">> = {};
+  const cn = result.consignee;
+  if (cn?.name && shipment.ship_to_name === null) fill.ship_to_name = cn.name;
+  if (cn?.city && !shipment.ship_to_city) fill.ship_to_city = cn.city;
+  if (cn?.phone && !shipment.ship_to_phone) fill.ship_to_phone = cn.phone.replace(/\D/g, "").slice(-10) || null;
+  if (cn?.address && !shipment.ship_to_address1) fill.ship_to_address1 = cn.address.slice(0, 500);
+  if (cn?.state && !shipment.ship_to_state) fill.ship_to_state = cn.state;
+  if (cn?.postalCode && /^[1-9]\d{5}$/.test(cn.postalCode) && !shipment.ship_to_postal_code) fill.ship_to_postal_code = cn.postalCode;
+  // Value / COD / payment type: for shipments added from just a tracking ID (no value known yet).
+  if (cn && (shipment.declared_value === null || shipment.declared_value === undefined) && ("declared_value" in shipment)) {
+    if (cn.invoiceValue !== null && cn.invoiceValue !== undefined) fill.declared_value = cn.invoiceValue;
+    // COD needs its amount (shipments_cod_amount check), so COD is only set together with it.
+    if (cn.paymentType === "COD" && cn.codAmount) {
+      fill.payment_type = "COD";
+      fill.cod_amount = cn.codAmount;
+    } else if (cn.paymentType === "PREPAID") fill.payment_type = "PREPAID";
+  }
 
   const { error: updateError } = await db
     .from("shipments")
@@ -142,7 +157,7 @@ export async function refreshShipmentTracking(db: Db, shipmentId: string, now: D
   const { data: shipment, error } = await db
     .from("shipments")
     .select(
-      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_name, ship_to_city, ship_to_country, poll_error_count, is_demo, is_delayed, attempt_count, aggregator_courier_id, courier:couriers(id, code, adapter_key, is_enabled, settings)",
+      "id, current_status, current_status_at, edd, awb, dispatched_at, ship_to_name, ship_to_city, ship_to_country, ship_to_phone, ship_to_address1, ship_to_state, ship_to_postal_code, declared_value, cod_amount, source, poll_error_count, is_demo, is_delayed, attempt_count, aggregator_courier_id, courier:couriers(id, code, adapter_key, is_enabled, settings)",
     )
     .eq("id", shipmentId)
     .single();

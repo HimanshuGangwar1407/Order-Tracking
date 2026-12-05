@@ -14,6 +14,51 @@ export type Database = {
   }
   public: {
     Tables: {
+      analytics_sync_log: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          details: NonNullable<Json>
+          id: string
+          kind: string
+          message: string
+          ok: boolean
+          range_from: string | null
+          range_to: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          details?: NonNullable<Json>
+          id?: string
+          kind: string
+          message: string
+          ok: boolean
+          range_from?: string | null
+          range_to?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          details?: NonNullable<Json>
+          id?: string
+          kind?: string
+          message?: string
+          ok?: boolean
+          range_from?: string | null
+          range_to?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "analytics_sync_log_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       app_settings: {
         Row: {
           brand_color: string
@@ -675,6 +720,75 @@ export type Database = {
         }
         Relationships: []
       }
+      order_links: {
+        Row: {
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          manual: boolean
+          method: string
+          note: string | null
+          shipment_id: string
+          shopify_order_id: string | null
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          manual?: boolean
+          method: string
+          note?: string | null
+          shipment_id: string
+          shopify_order_id?: string | null
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          manual?: boolean
+          method?: string
+          note?: string | null
+          shipment_id?: string
+          shopify_order_id?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_links_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_links_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: true
+            referencedRelation: "analytics_shipment_facts"
+            referencedColumns: ["shipment_id"]
+          },
+          {
+            foreignKeyName: "order_links_shipment_id_fkey"
+            columns: ["shipment_id"]
+            isOneToOne: true
+            referencedRelation: "shipments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_links_shopify_order_id_fkey"
+            columns: ["shopify_order_id"]
+            isOneToOne: false
+            referencedRelation: "shopify_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       other_costs: {
         Row: {
           amount: number
@@ -766,6 +880,73 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      pincode_directory: {
+        Row: {
+          city: string | null
+          fetched_at: string
+          pincode: string
+          source: string
+          state: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          city?: string | null
+          fetched_at?: string
+          pincode: string
+          source: string
+          state?: string | null
+        }
+        Update: {
+          city?: string | null
+          fetched_at?: string
+          pincode?: string
+          source?: string
+          state?: string | null
+        }
+        Relationships: []
+      }
+      product_mappings: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          description: string
+          description_key: string
+          id: string
+          product_title: string
+          sku: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          description: string
+          description_key: string
+          id?: string
+          product_title: string
+          sku?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          description_key?: string
+          id?: string
+          product_title?: string
+          sku?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_mappings_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       products: {
         Row: {
@@ -1684,6 +1865,8 @@ export type Database = {
       }
       shopify_order_items: {
         Row: {
+          current_qty: number | null
+          fulfilled_qty: number | null
           id: string
           order_id: string
           product_title: string
@@ -1696,6 +1879,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          current_qty?: number | null
+          fulfilled_qty?: number | null
           id?: string
           order_id: string
           product_title: string
@@ -1707,6 +1892,8 @@ export type Database = {
           variant_title?: string | null
         }
         Update: {
+          current_qty?: number | null
+          fulfilled_qty?: number | null
           id?: string
           order_id?: string
           product_title?: string
@@ -1739,12 +1926,17 @@ export type Database = {
           currency: string
           customer_name: string | null
           discount: number | null
+          discounts_ordered: number | null
           email: string | null
           financial_status: string | null
+          fulfillment_awbs: string[]
           fulfillment_error: string | null
           fulfillment_pushed_at: string | null
           fulfillment_status: string | null
+          fulfillment_tracking: NonNullable<Json>
+          gross_sales: number | null
           id: string
+          is_test: boolean
           name: string
           note: string | null
           order_number: number | null
@@ -1755,8 +1947,10 @@ export type Database = {
           phone: string | null
           postal_code: string | null
           raw: Json | null
+          refunded_total: number
           shipment_id: string | null
           shipping_charged: number | null
+          shipping_ordered: number | null
           shopify_id: number
           shopify_updated_at: string
           state: string | null
@@ -1781,12 +1975,17 @@ export type Database = {
           currency?: string
           customer_name?: string | null
           discount?: number | null
+          discounts_ordered?: number | null
           email?: string | null
           financial_status?: string | null
+          fulfillment_awbs?: string[]
           fulfillment_error?: string | null
           fulfillment_pushed_at?: string | null
           fulfillment_status?: string | null
+          fulfillment_tracking?: NonNullable<Json>
+          gross_sales?: number | null
           id?: string
+          is_test?: boolean
           name: string
           note?: string | null
           order_number?: number | null
@@ -1797,8 +1996,10 @@ export type Database = {
           phone?: string | null
           postal_code?: string | null
           raw?: Json | null
+          refunded_total?: number
           shipment_id?: string | null
           shipping_charged?: number | null
+          shipping_ordered?: number | null
           shopify_id: number
           shopify_updated_at: string
           state?: string | null
@@ -1822,12 +2023,17 @@ export type Database = {
           currency?: string
           customer_name?: string | null
           discount?: number | null
+          discounts_ordered?: number | null
           email?: string | null
           financial_status?: string | null
+          fulfillment_awbs?: string[]
           fulfillment_error?: string | null
           fulfillment_pushed_at?: string | null
           fulfillment_status?: string | null
+          fulfillment_tracking?: NonNullable<Json>
+          gross_sales?: number | null
           id?: string
+          is_test?: boolean
           name?: string
           note?: string | null
           order_number?: number | null
@@ -1838,8 +2044,10 @@ export type Database = {
           phone?: string | null
           postal_code?: string | null
           raw?: Json | null
+          refunded_total?: number
           shipment_id?: string | null
           shipping_charged?: number | null
+          shipping_ordered?: number | null
           shopify_id?: number
           shopify_updated_at?: string
           state?: string | null
@@ -1865,6 +2073,84 @@ export type Database = {
             columns: ["shipment_id"]
             isOneToOne: false
             referencedRelation: "shipments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shopify_refund_items: {
+        Row: {
+          amount: number
+          id: string
+          product_title: string | null
+          quantity: number
+          refund_id: string
+          shopify_line_id: number | null
+          sku: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          amount?: number
+          id?: string
+          product_title?: string | null
+          quantity?: number
+          refund_id: string
+          shopify_line_id?: number | null
+          sku?: string | null
+        }
+        Update: {
+          amount?: number
+          id?: string
+          product_title?: string | null
+          quantity?: number
+          refund_id?: string
+          shopify_line_id?: number | null
+          sku?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shopify_refund_items_refund_id_fkey"
+            columns: ["refund_id"]
+            isOneToOne: false
+            referencedRelation: "shopify_refunds"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shopify_refunds: {
+        Row: {
+          amount: number
+          created_at: string
+          id: string
+          note: string | null
+          order_id: string
+          refunded_at: string
+          shopify_refund_id: number
+        }
+        ComputedFields: never
+        Insert: {
+          amount?: number
+          created_at?: string
+          id?: string
+          note?: string | null
+          order_id: string
+          refunded_at: string
+          shopify_refund_id: number
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          id?: string
+          note?: string | null
+          order_id?: string
+          refunded_at?: string
+          shopify_refund_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shopify_refunds_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "shopify_orders"
             referencedColumns: ["id"]
           },
         ]
