@@ -29,6 +29,21 @@ export const shopifyOrderNodeSchema = z.looseObject({
   currentTotalTaxSet: money,
   totalPriceSet: money,
   taxesIncluded: z.boolean().nullish(),
+  test: z.boolean().nullish(),
+  totalDiscountsSet: money,
+  totalShippingPriceSet: money,
+  fulfillments: z.array(z.looseObject({ createdAt: str, trackingInfo: z.array(z.looseObject({ number: str, company: str })).nullish() })).nullish(),
+  refunds: z
+    .array(
+      z.looseObject({
+        id: z.string(),
+        createdAt: z.string(),
+        note: str,
+        totalRefundedSet: money,
+        refundLineItems: z.object({ nodes: z.array(z.looseObject({ quantity: z.number(), subtotalSet: money, lineItem: z.looseObject({ id: z.string(), sku: str, title: z.string() }).nullish() })) }).nullish(),
+      }),
+    )
+    .nullish(),
   customer: z.object({ firstName: str, lastName: str, defaultEmailAddress: z.object({ emailAddress: str }).nullish(), defaultPhoneNumber: z.object({ phoneNumber: str }).nullish() }).nullish(),
   shippingAddress: z.object({ name: str, firstName: str, lastName: str, phone: str, address1: str, address2: str, city: str, province: str, zip: str, countryCodeV2: str }).nullish(),
   lineItems: z
@@ -41,6 +56,8 @@ export const shopifyOrderNodeSchema = z.looseObject({
           sku: str,
           quantity: z.number(),
           requiresShipping: z.boolean().nullish(),
+          currentQuantity: z.number().nullish(),
+          unfulfilledQuantity: z.number().nullish(),
           originalUnitPriceSet: money,
           weight: z.object({ unit: z.string(), value: z.number() }).nullish(),
         }),
@@ -71,6 +88,15 @@ export interface ShopifyOrderRow {
   taxes_included: boolean | null;
   /** Charged when the order was placed (gateway fees are on this). */
   original_total: number | null;
+  /** As ordered (analytics): Σ original unit price × quantity, all discounts, shipping. Not reduced by refunds. */
+  is_test: boolean;
+  gross_sales: number;
+  discounts_ordered: number;
+  shipping_ordered: number;
+  /** AWBs on the order's fulfillments, and which carrier Shopify names for each. */
+  fulfillment_awbs: string[];
+  fulfillment_tracking: { awb: string; company: string | null; at: string | null }[];
+  refunded_total: number;
   tags: string[];
   note: string | null;
   cancelled_at: string | null;
@@ -94,7 +120,21 @@ export interface ShopifyItemRow {
   quantity: number;
   unit_price: number;
   unit_weight_kg: number | null;
+  /** Quantity fulfilled so far, and still on the order after refunds / edits. */
+  fulfilled_qty: number | null;
+  current_qty: number | null;
 }
+
+export interface ShopifyRefundRow {
+  shopify_refund_id: number;
+  refunded_at: string;
+  amount: number;
+  note: string | null;
+  items: { shopify_line_id: number | null; sku: string | null; product_title: string | null; quantity: number; amount: number }[];
+}
+
+/** A tracking number as couriers compare it: no spaces, upper case. */
+export const normAwb = (awb: string) => awb.replace(/\s+/g, "").toUpperCase();
 
 const amount = (m: z.infer<typeof money>) => {
   const n = Number(m?.shopMoney.amount);
@@ -130,7 +170,7 @@ export function cleanPhone(v: string | null | undefined): string | null {
   return digits.length >= 10 ? digits : t;
 }
 
-export function mapShopifyOrder(node: ShopifyOrderNode): { order: ShopifyOrderRow; items: ShopifyItemRow[] } {
+export function mapShopifyOrder(node: ShopifyOrderNode): { order: ShopifyOrderRow; items: ShopifyItemRow[]; refunds: ShopifyRefundRow[] } {
   const id = gidNumber(node.id);
   if (!id) throw new Error(`Unexpected Shopify order id ${node.id}`);
   const gateways = node.paymentGatewayNames ?? [];
@@ -149,7 +189,19 @@ export function mapShopifyOrder(node: ShopifyOrderNode): { order: ShopifyOrderRo
       quantity: l.quantity,
       unit_price: amount(l.originalUnitPriceSet) ?? 0,
       unit_weight_kg: weightKg(l.weight),
+      fulfilled_qty: typeof l.unfulfilledQuantity === "number" ? Math.max(0, l.quantity - l.unfulfilledQuantity) : null,
+      current_qty: typeof l.currentQuantity === "number" ? l.currentQuantity : null,
     }));
+  // Gross sales as Shopify reports it: every line (shipping or not) at its original price × quantity ordered.
+  const gross = Math.round((node.lineItems?.nodes ?? []).reduce((n, l) => n + (amount(l.originalUnitPriceSet) ?? 0) * l.quantity, 0) * 100) / 100;
+  const tracking = (node.fulfillments ?? []).flatMap((f) => (f.trackingInfo ?? []).filter((ti) => text(ti.number)).map((ti) => ({ awb: normAwb(ti.number!), company: text(ti.company), at: text(f.createdAt) })));
+  const refunds: ShopifyRefundRow[] = (node.refunds ?? []).map((r) => ({
+    shopify_refund_id: gidNumber(r.id)!,
+    refunded_at: r.createdAt,
+    amount: amount(r.totalRefundedSet) ?? 0,
+    note: text(r.note),
+    items: (r.refundLineItems?.nodes ?? []).map((x) => ({ shopify_line_id: x.lineItem ? gidNumber(x.lineItem.id) : null, sku: text(x.lineItem?.sku), product_title: x.lineItem?.title ?? null, quantity: x.quantity, amount: amount(x.subtotalSet) ?? 0 })),
+  }));
   const weights = items.filter((i) => i.unit_weight_kg !== null);
   const totalWeight = weights.length ? Math.round(weights.reduce((n, i) => n + i.unit_weight_kg! * i.quantity, 0) * 1000) / 1000 : null;
   const name = text(a?.name) ?? ([a?.firstName, a?.lastName].map(text).filter(Boolean).join(" ") || [c?.firstName, c?.lastName].map(text).filter(Boolean).join(" ") || null);
@@ -174,6 +226,13 @@ export function mapShopifyOrder(node: ShopifyOrderNode): { order: ShopifyOrderRo
       tax_total: amount(node.currentTotalTaxSet),
       taxes_included: node.taxesIncluded ?? null,
       original_total: amount(node.totalPriceSet),
+      is_test: node.test === true,
+      gross_sales: gross,
+      discounts_ordered: amount(node.totalDiscountsSet) ?? 0,
+      shipping_ordered: amount(node.totalShippingPriceSet) ?? 0,
+      fulfillment_awbs: [...new Set(tracking.map((x) => x.awb))],
+      fulfillment_tracking: tracking,
+      refunded_total: Math.round(refunds.reduce((n, r) => n + r.amount, 0) * 100) / 100,
       tags: node.tags ?? [],
       note: text(node.note),
       cancelled_at: text(node.cancelledAt),
@@ -189,6 +248,7 @@ export function mapShopifyOrder(node: ShopifyOrderNode): { order: ShopifyOrderRo
       total_weight_kg: totalWeight,
     },
     items,
+    refunds,
   };
 }
 
@@ -203,4 +263,13 @@ export function shippingState(o: { cancelled_at: string | null; shipment_id: str
 export function orderNoCandidates(name: string): string[] {
   const bare = name.replace(/^#/, "").trim();
   return [...new Set([name.trim(), bare, `#${bare}`])].filter(Boolean);
+}
+
+/**
+ * The Shopify order number a courier order reference points at: "#1614", "1614", "1614_538" (Shipway
+ * adds "_<n>" to re-shipped / split orders), " 1614 ". Null when it isn't a plain order number.
+ */
+export function orderNumberFromReference(ref: string | null | undefined): number | null {
+  const m = /^\s*#?\s*(\d{1,10})(?:_\d+)?\s*$/.exec(ref ?? "");
+  return m ? Number(m[1]) : null;
 }

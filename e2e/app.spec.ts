@@ -410,59 +410,76 @@ test.describe("Admin", () => {
     expect(count).toBe(0);
   });
 
-  test("analytics: delivery & selling charges only; filters consistent; orders table; exports", async ({ page }) => {
+  test("analytics: Shopify sales + courier delivery data, channels, returns apart, drill-down, data check, exports", async ({ page }) => {
+    test.setTimeout(180_000);
     await page.goto("/analytics?preset=30d", { waitUntil: "networkidle" });
     await expect(page.getByRole("heading", { name: "Analytics", exact: true })).toBeVisible();
+    for (const s of ["Sales", "Forward delivery cost", "Returns", "Result"]) await expect(page.getByRole("heading", { name: s, exact: true }), s).toBeVisible();
     // Card labels are followed by the "i" formula marker; the value is the next paragraph.
-    const cardLabel = (label: string) => page.locator("p", { hasText: new RegExp("^" + label.replace(/[%()]/g, "\$&") + "i?$") });
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    const cardLabel = (label: string) => page.locator("p", { hasText: new RegExp("^" + esc(label) + "i?$") });
     const cardValue = async (label: string) => Number(((await cardLabel(label).first().locator("xpath=following-sibling::p[1]").textContent()) ?? "").replace(/[^\d.-]/g, ""));
-    for (const label of ["Total orders", "Delivered", "RTO", "Total sales", "Total delivery cost", "Total selling charges", "Net realisation", "Delivery cost %", "Delivery ROI %", "RTO loss"]) await expect(cardLabel(label).first(), label).toBeVisible();
-    await expect(page.getByLabel(/How it's calculated: \(Net realisation − total selling charges\) ÷ total selling charges/)).toHaveCount(1);
-    await expect(page.getByLabel(/How it's calculated: Forward freight \+ COD charges \+ RTO freight/)).toHaveCount(1);
-    for (const title of ["Sales vs delivery cost", "Where the charges go", "Delivery ROI % trend", "COD vs prepaid", "Alerts and insights", "By courier", "By selling price", "By weight", "By state", "By PIN code", "Orders"]) await expect(page.getByRole("heading", { name: title, exact: true }), title).toBeVisible();
-    // No product costing anywhere on the page.
+    for (const label of ["Total orders", "Gross sales", "Discounts", "Net sales", "Refunds", "Fulfilled orders", "Delivered", "In transit", "Cancelled", "Forward freight", "COD charges", "Other charges", "GST on charges", "Total forward delivery cost", "Delivery cost % of net sales", "Returned orders", "Returned units", "Returned product value", "RTO charges", "Reverse pickup charges", "Total return delivery charges", "Return % (orders)", "Return % (value)", "Net realisation", "Delivery ROI %", "Address issues"]) await expect(cardLabel(label).first(), label).toBeVisible();
+    await expect(page.getByLabel(/How it's calculated: Net sales − refunds − RTO value not received − forward delivery cost − return charges/)).toHaveCount(1);
+    await expect(page.getByLabel(/How it's calculated: Σ original unit price × quantity ordered\. Source: Shopify/)).toHaveCount(1);
+    for (const title of ["Net sales vs delivery cost", "Where the charges go", "Delivery ROI % trend", "Website vs direct / phone", "Product sales", "Returns by product", "By courier", "Orders"]) await expect(page.getByRole("heading", { name: title, exact: true }), title).toBeVisible();
     expect(await page.locator("main").innerText()).not.toMatch(/product cost|cost price|COGS|margin|gross profit|net profit/i);
 
-    // The orders table and the cards describe the same orders.
-    const total = await cardValue("Total orders");
-    await expect(page.getByText(new RegExp(`^${total.toLocaleString("en-IN")} orders?$`))).toBeVisible();
-    // A status filter changes every number the same way: only delivered orders → no RTO, Delivered = Total.
-    await page.goto("/analytics?preset=30d&status=DELIVERED", { waitUntil: "networkidle" });
-    const delivered = await cardValue("Total orders");
-    expect(await cardValue("Delivered")).toBe(delivered);
-    expect(await cardValue("RTO")).toBe(0);
-    expect(delivered).toBeLessThanOrEqual(total);
-    await page.goto("/analytics?preset=30d&status=RTO", { waitUntil: "networkidle" });
-    expect((await cardValue("Total orders")) + delivered).toBeLessThanOrEqual(total);
-    expect(await cardValue("Total sales")).toBe(0); // RTO orders count as ₹0 sales
+    // Channels split every number: website + direct = all.
+    const all = { orders: await cardValue("Total orders"), net: await cardValue("Net sales"), cost: await cardValue("Total forward delivery cost") };
+    await page.goto("/analytics?preset=30d&channel=WEBSITE", { waitUntil: "networkidle" });
+    const w = { orders: await cardValue("Total orders"), net: await cardValue("Net sales"), cost: await cardValue("Total forward delivery cost") };
+    await page.goto("/analytics?preset=30d&channel=DIRECT", { waitUntil: "networkidle" });
+    const d = { orders: await cardValue("Total orders"), net: await cardValue("Net sales"), cost: await cardValue("Total forward delivery cost") };
+    expect(w.orders + d.orders).toBe(all.orders);
+    expect(Math.abs(w.net + d.net - all.net)).toBeLessThanOrEqual(2); // cards are rounded to ₹1
+    expect(Math.abs(w.cost + d.cost - all.cost)).toBeLessThanOrEqual(2);
 
-    // Sort and search in the orders table.
+    // A card opens the orders behind it.
     await page.goto("/analytics?preset=30d", { waitUntil: "networkidle" });
+    const delivered = await cardValue("Delivered");
+    await cardLabel("Delivered").first().click();
+    await expect(page).toHaveURL(/show=delivered/);
+    await expect(page.getByRole("heading", { name: "Delivered orders", exact: true })).toBeVisible();
+    await expect(page.getByText(new RegExp(`^${delivered.toLocaleString("en-IN")} orders?$`))).toBeVisible();
+
+    // Sort and search in the order list; the address badge opens Shopify vs courier.
+    await page.goto("/analytics?preset=30d&channel=WEBSITE", { waitUntil: "networkidle" });
     const roiHeader = page.getByRole("columnheader", { name: "ROI %", exact: true });
     await roiHeader.getByRole("button").click();
     await expect(roiHeader).toHaveAttribute("aria-sort", "descending");
+    const badge = page.locator("#orders table button[aria-expanded]").first();
+    if (await badge.count()) {
+      await badge.click();
+      await expect(page.getByRole("columnheader", { name: "Shopify (shipping address)" }).or(page.getByText(/no consignee details yet/))).toBeVisible();
+    }
     await page.getByLabel("Search orders").fill("zzzz-no-such-order");
     await expect(page.getByText("No orders match.")).toBeVisible();
 
-    // Exports: every charge column, no product cost; the whole view as one workbook.
+    // Exports: every column, no product cost; the whole view as one workbook.
     const csv = await (await page.request.get("/api/exports/analytics?view=orders&format=csv&preset=30d")).text();
     const header = csv.split(/\r?\n/)[0]!;
-    for (const h of ["Order", "Selling price (₹)", "Discount (₹)", "Shipping charged (₹)", "GST collected (₹)", "Final order value (₹)", "Forward freight (₹)", "COD charges (₹)", "RTO freight (₹)", "Reverse freight (₹)", "Other courier charges (₹)", "GST on courier charges (₹)", "Total delivery cost (₹)", "Gateway fee (₹)", "Shopify fee (₹)", "GST on fees (₹)", "Total selling charges (₹)", "Net realisation (₹)", "Delivery ROI %", "Status"]) expect(header, h).toContain(h);
+    for (const h of ["Order", "Channel", "Order date", "Status", "Address", "AWB", "Gross sales (₹)", "Discounts (₹)", "Net sales (₹)", "Shipping charged (₹)", "Refunds (₹)", "RTO value not received (₹)", "Forward freight (₹)", "COD charges (₹)", "Other charges (₹)", "GST on forward charges (₹)", "Forward delivery cost (₹)", "RTO charges incl. GST (₹)", "Reverse pickup incl. GST (₹)", "Gateway / Shopify fees incl. GST (₹)", "Total charges (₹)", "Net realisation (₹)", "Delivery ROI %", "Charges"]) expect(header, h).toContain(h);
     expect(csv).not.toMatch(/product cost|margin|profit/i);
-    expect(csv.trim().split(/\r?\n/).length - 1).toBe(total);
     const xlsx = await page.request.get("/api/exports/analytics?view=all&format=xlsx&preset=30d");
     expect(xlsx.status()).toBe(200);
-    expect(xlsx.headers()["content-type"]).toContain("spreadsheetml");
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await xlsx.body()) as unknown as ArrayBuffer);
-    expect(wb.worksheets.map((w) => w.name)).toEqual(["Summary", "Sales vs delivery cost", "COD vs prepaid", "By courier", "By state", "By PIN code", "By selling price", "By weight", "Orders"]);
-    const orderHeader = (wb.getWorksheet("Orders")!.getRow(1).values as unknown[]).filter(Boolean).map(String);
-    expect(orderHeader).toContain("Total selling charges (₹)");
-    expect(wb.getWorksheet("Orders")!.rowCount - 1).toBe(total);
-    const sheetsText = wb.worksheets.map((w) => w.getSheetValues().flat().join(" ")).join(" ");
-    expect(sheetsText).not.toMatch(/product cost|margin|profit/i);
+    expect(wb.worksheets.map((s) => s.name)).toEqual(["Summary", "Sales vs delivery cost", "Product sales", "Returns by product", "By courier", "Orders"]);
+    expect(wb.getWorksheet("Orders")!.rowCount - 1).toBe(csv.trim().split(/\r?\n/).length - 1);
+    expect(wb.worksheets.map((s) => s.getSheetValues().flat().join(" ")).join(" ")).not.toMatch(/product cost|margin|profit/i);
     expect((await page.request.get("/api/exports/report?type=analytics_monthly&format=csv")).status()).toBe(200);
-    // The product-cost and other-cost screens are gone.
+
+    // Data check, product mapping and the sync page.
+    await page.goto("/analytics/data-check?tab=matched", { waitUntil: "networkidle" });
+    for (const tab of ["Matched", "Probable", "Unmatched courier shipments", "Fulfilled, no courier shipment", "Duplicates"]) await expect(page.getByRole("link", { name: new RegExp(`^${esc(tab)} \\(\\d+\\)$`) })).toBeVisible();
+    await page.getByRole("link", { name: /^Unmatched courier shipments/ }).click();
+    await expect(page).toHaveURL(/tab=unmatched/);
+    await page.goto("/analytics/products", { waitUntil: "networkidle" });
+    await expect(page.getByRole("heading", { name: "Map phone-order products" })).toBeVisible();
+    await page.goto("/analytics/sync", { waitUntil: "networkidle" });
+    await expect(page.getByRole("button", { name: "Rebuild analytics data" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sync log" })).toBeVisible();
     for (const path of ["/settings/products", "/settings/costs"]) expect((await page.request.get(path)).status(), path).toBe(404);
   });
 
@@ -482,10 +499,11 @@ test.describe("Admin", () => {
       await page.getByRole("button", { name: "Save analytics settings" }).click();
       await expect(page.getByText("Analytics settings saved.")).toBeVisible();
       await page.goto("/analytics?preset=30d&payment=PREPAID", { waitUntil: "networkidle" });
-      const value = async (label: string) => Number(((await page.locator("p", { hasText: new RegExp("^" + label + "i?$") }).first().locator("xpath=following-sibling::p[1]").textContent()) ?? "").replace(/[^d.-]/g, ""));
+      const value = async (label: string) => Number(((await page.locator("p", { hasText: new RegExp("^" + label + "i?$") }).first().locator("xpath=following-sibling::p[1]").textContent()) ?? "").replace(/[^\d.-]/g, ""));
       const orders = await value("Total orders");
-      // Prepaid orders now carry 2 % + ₹3 (+ GST): selling charges exceed delivery cost by at least ₹3 per order.
-      if (orders > 0) expect(await value("Total selling charges")).toBeGreaterThanOrEqual((await value("Total delivery cost")) + 3 * orders);
+      // Prepaid orders now carry 2 % + ₹3 (+ GST): at least ₹3 of fees per order.
+      expect(orders).toBeGreaterThan(0);
+      expect(await value("Gateway / Shopify fees")).toBeGreaterThanOrEqual(3 * orders);
       await expect(page.getByText(/Payment gateway and Shopify fees are 0 %/)).toHaveCount(0);
     } finally {
       await db.from("app_settings").update({ gateway_fee_percent: before!.gateway_fee_percent, gateway_fixed_fee: before!.gateway_fixed_fee }).eq("id", true);
@@ -494,7 +512,7 @@ test.describe("Admin", () => {
 
   test("every main page fits a phone screen", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["/dashboard", "/shipments", "/shipments/new", "/track", "/exceptions", "/trace", "/send", "/send/bulk", "/shopify-orders", "/shopify-orders?status=all", "/settings/integrations/shopify", "/settings/boxes", "/settings/pickup-addresses", "/analytics", "/analytics?preset=custom&from=2026-10-01&to=2026-12-31&grain=week", "/analytics/import", "/cod-remittance", "/cod-remittance/upload", "/cod-returns", "/couriers", "/reports", "/notifications", "/settings", "/users", "/audit"]) {
+    for (const path of ["/dashboard", "/shipments", "/shipments/new", "/track", "/exceptions", "/trace", "/send", "/send/bulk", "/shopify-orders", "/shopify-orders?status=all", "/settings/integrations/shopify", "/settings/boxes", "/settings/pickup-addresses", "/analytics", "/analytics?preset=custom&from=2026-10-01&to=2026-12-31&grain=week", "/analytics?channel=DIRECT&show=returns", "/analytics/import", "/analytics/data-check", "/analytics/data-check?tab=unmatched", "/analytics/products", "/analytics/sync", "/cod-remittance", "/cod-remittance/upload", "/cod-returns", "/couriers", "/reports", "/notifications", "/settings", "/users", "/audit"]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       expect(await fitsWidth(page), `${path} scrolls sideways on mobile`).toBe(true);

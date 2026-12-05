@@ -123,7 +123,7 @@ export function createDelhiveryAdapter(config: AdapterConfig, options: Delhivery
         const keys = body && typeof body === "object" ? Object.keys(body).join(", ") : typeof body;
         throw new CourierError(`delhivery: unexpected tracking response (no Shipment; keys: ${keys})`, "delhivery", { retryable: false });
       }
-      return { awb: request.awb, events: [shipmentToEvent(shipment)], edd: null, raw: body };
+      return { awb: request.awb, events: [shipmentToEvent(shipment)], edd: null, consignee: delhiveryConsignee(shipment), raw: body };
     },
 
     /**
@@ -357,5 +357,31 @@ export function buildDelhiveryWarehouse(a: PickupAddressInput): Record<string, u
     return_city: a.city,
     return_state: a.state,
     return_country: country,
+  };
+}
+
+/**
+ * Consignee and order details from a tracking `Shipment`. Not in the docs we have; these fields are
+ * observed in live packages/json responses (2026-12-04): Consignee { Name, Address1..3, City, State,
+ * PinCode, Telephone1 }, InvoiceAmount, CODAmount, OrderType ("COD" / "Pre-paid"), ReferenceNo.
+ * Read loosely: anything missing stays null. Pure: unit-tested.
+ */
+export function delhiveryConsignee(shipment: Record<string, unknown>): NonNullable<TrackingResult["consignee"]> {
+  const c = (shipment.Consignee && typeof shipment.Consignee === "object" ? shipment.Consignee : {}) as Record<string, unknown>;
+  const s = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() || null : null);
+  const n = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  const address = [c.Address1, c.Address2, c.Address3].map(s).filter(Boolean).join(", ") || null;
+  const type = s(shipment.OrderType)?.toUpperCase() ?? "";
+  return {
+    name: s(c.Name),
+    city: s(c.City),
+    phone: s(c.Telephone1) ?? s(c.Telephone2),
+    address,
+    state: s(c.State),
+    postalCode: s(c.PinCode),
+    orderRef: s(shipment.ReferenceNo),
+    invoiceValue: n(shipment.InvoiceAmount),
+    codAmount: n(shipment.CODAmount),
+    paymentType: type === "COD" ? "COD" : type.startsWith("PRE") ? "PREPAID" : null,
   };
 }

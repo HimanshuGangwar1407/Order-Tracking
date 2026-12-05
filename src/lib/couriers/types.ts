@@ -106,7 +106,19 @@ export interface TrackingResult {
    * Recipient details when the courier's tracking reports them (e.g. Shipway's consignee_name /
    * destination). Only used to fill blanks on shipments added from just a tracking ID.
    */
-  consignee?: { name?: string | null; city?: string | null } | null;
+  consignee?: {
+    name?: string | null;
+    city?: string | null;
+    phone?: string | null;
+    address?: string | null;
+    state?: string | null;
+    postalCode?: string | null;
+    /** The seller's order reference on the shipment (e.g. the Shopify order number). */
+    orderRef?: string | null;
+    invoiceValue?: number | null;
+    codAmount?: number | null;
+    paymentType?: "COD" | "PREPAID" | null;
+  } | null;
   /** Proof-of-delivery details the tracking reports (e.g. Shipway's delivered_to). */
   pod?: { receiverName?: string | null } | null;
   raw: unknown;

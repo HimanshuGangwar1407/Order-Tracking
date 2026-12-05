@@ -25,6 +25,17 @@ const ORDER_FIELDS = /* GraphQL */ `
   currentTotalTaxSet { shopMoney { amount } }
   totalPriceSet { shopMoney { amount } }
   taxesIncluded
+  test
+  totalDiscountsSet { shopMoney { amount } }
+  totalShippingPriceSet { shopMoney { amount } }
+  fulfillments(first: 20) { createdAt trackingInfo(first: 10) { number company } }
+  refunds(first: 50) {
+    id
+    createdAt
+    note
+    totalRefundedSet { shopMoney { amount } }
+    refundLineItems(first: 100) { nodes { quantity subtotalSet { shopMoney { amount } } lineItem { id sku title } } }
+  }
   customer { firstName lastName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } }
   shippingAddress { name firstName lastName phone address1 address2 city province zip countryCodeV2 }
   lineItems(first: 100) {
@@ -35,6 +46,8 @@ const ORDER_FIELDS = /* GraphQL */ `
       sku
       quantity
       requiresShipping
+      currentQuantity
+      unfulfilledQuantity
       originalUnitPriceSet { shopMoney { amount } }
       weight { unit value }
     }
